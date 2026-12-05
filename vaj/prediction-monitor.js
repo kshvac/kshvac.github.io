@@ -259,7 +259,8 @@ function render(){
 
   const coin=el('prediction-coin').value;
   const d=data.coins[coin];
-  renderResearch(coin);\n  renderAccuracy(coin);
+  renderResearch(coin);
+  renderAccuracy(coin);
 
   draw('prediction-price',d.actual,d.forecasts,'price');
   draw('prediction-v30',d.actual,d.forecasts,'v30');
