@@ -79,7 +79,7 @@ function draw(id, actual, forecasts, key) {
         continue;
       }
 
-      if(prev===null || p.t-prev>60000)
+      if(prev===null || (key!=='error_pct' && p.t-prev>60000))
         ctx.moveTo(x(p.t),y(p[key]));
       else
         ctx.lineTo(x(p.t),y(p[key]));
@@ -160,12 +160,61 @@ function renderResearch(coin){
   }
 }
 
+
+function renderAccuracy(coin){
+  let panel = el('prediction-accuracy');
+
+  if(!panel){
+    panel=document.createElement('div');
+    panel.id='prediction-accuracy';
+    panel.innerHTML=`
+      <h3>5분 예측 오차 및 적중률</h3>
+      <canvas id="prediction-error-chart"
+        style="width:100%;height:220px"></canvas>
+      <p id="prediction-accuracy-summary"></p>
+    `;
+    el('prediction-panel').appendChild(panel);
+  }
+
+  const rows=(data.accuracy?.[coin] || [])
+    .filter(r=>r.horizon===5)
+    .sort((a,b)=>a.t-b.t);
+
+  const recent=rows.slice(-100);
+
+  draw(
+    'prediction-error-chart',
+    recent.map(r=>({t:r.t,error_pct:r.error_pct})),
+    [],
+    'error_pct'
+  );
+
+  const n=recent.length;
+
+  if(!n){
+    el('prediction-accuracy-summary').textContent=
+      '5분 예측 검증 자료 수집 중';
+    return;
+  }
+
+  const mean=recent.reduce(
+    (a,r)=>a+r.error_pct,0
+  )/n;
+
+  const match=recent.filter(r=>r.matched).length;
+
+  el('prediction-accuracy-summary').textContent=
+    '최근 검증 '+n+'건 · 평균 로그가격 오차 '+
+    mean.toFixed(3)+'% · 허용오차 내 적중률 '+
+    (match/n*100).toFixed(1)+'%';
+}
+
 function render(){
   if(!data)return;
 
   const coin=el('prediction-coin').value;
   const d=data.coins[coin];
-  renderResearch(coin);
+  renderResearch(coin);\n  renderAccuracy(coin);
 
   draw('prediction-price',d.actual,d.forecasts,'price');
   draw('prediction-v30',d.actual,d.forecasts,'v30');
