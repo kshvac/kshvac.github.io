@@ -54,6 +54,24 @@
       <div id="event-list" class="event-list"></div>
     </section>
     <footer><span>디지털엑스 · 한국시간(KST)</span></footer>
-  </main>
+
+    <section id="prediction-panel" class="panel">
+      <h2>미래 가격 및 V30 예측</h2>
+      <p id="prediction-status">예측 데이터 연결 중</p>
+      <select id="prediction-coin">
+        <option>BTC</option>
+        <option>WLD</option>
+      </select>
+      <p>파란색: 실제 · 녹색 점선: 과거 예약 예측</p>
+      <h3>가격 예측 (KRW)</h3>
+      <canvas id="prediction-price"
+        style="width:100%;height:260px"></canvas>
+      <h3>V30 예측</h3>
+      <canvas id="prediction-v30"
+        style="width:100%;height:240px"></canvas>
+      <p id="prediction-summary"></p>
+    </section>
+    <script type="module" src="./prediction-monitor.js"></script>
+</main>
 </body>
 </html>
