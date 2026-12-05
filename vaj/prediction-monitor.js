@@ -99,7 +99,9 @@ function draw(id, actual, forecasts, key) {
   }
 
   for(const f of forecasts)
-    line(f.points,'#22c55e',[4,4],1.4);
+    line(f.points,
+      f.side==='SELL'?'#ef4444':'#22c55e',
+      [4,4],1.4);
 
 
   // RESERVATION_MARKERS
@@ -265,9 +267,42 @@ function render(){
   draw('prediction-price',d.actual,d.forecasts,'price');
   draw('prediction-v30',d.actual,d.forecasts,'v30');
 
+  const buy=d.forecasts.filter(
+    f=>f.side!=='SELL').length;
+  const sell=d.forecasts.filter(
+    f=>f.side==='SELL').length;
+
   el('prediction-summary').textContent =
-    '기록된 예약 예측 '+d.forecasts.length+
+    '상승 예측 '+buy+'건 · 하락 예측 '+sell+
     '건 · 실제 체결과는 구분됩니다.';
+
+  let panel=el('prediction-direction-summary');
+  if(!panel){
+    panel=document.createElement('div');
+    panel.id='prediction-direction-summary';
+    panel.style.cssText=
+      'padding:12px;line-height:1.8;white-space:pre-line';
+    el('prediction-summary').after(panel);
+  }
+
+  const stats=data.direction_compare?.coins?.[coin]||{};
+  const lines=[
+    '청색: 실제 가격 / 녹색: 상승 예측 / 적색: 하락 예측',
+    '방향별 예측 정확도'
+  ];
+
+  for(const side of ['BUY','SELL']){
+    lines.push(side==='BUY'?'상승 예측':'하락 예측');
+
+    for(let h=1;h<=5;h++){
+      const r=stats[side]?.[String(h)];
+      lines.push(r
+        ? `${h}분: 오차 ${r.mae_pct.toFixed(3)}% · 일치율 ${r.match_pct.toFixed(1)}% · 표본 ${r.samples}건`
+        : `${h}분: 학습 자료 수집 중`);
+    }
+  }
+
+  panel.textContent=lines.join('\n');
 }
 
 async function load(){
