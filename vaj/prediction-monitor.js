@@ -101,6 +101,24 @@ function draw(id, actual, forecasts, key) {
   for(const f of forecasts)
     line(f.points,'#22c55e',[4,4],1.4);
 
+
+  // RESERVATION_MARKERS
+  if(key==='price' || key==='v30'){
+    ctx.strokeStyle='#eab308';
+    ctx.lineWidth=1;
+    ctx.setLineDash([3,4]);
+
+    for(const f of forecasts){
+      if(f.origin<start || f.origin>end)continue;
+      ctx.beginPath();
+      ctx.moveTo(x(f.origin),top);
+      ctx.lineTo(x(f.origin),bottom);
+      ctx.stroke();
+    }
+
+    ctx.setLineDash([]);
+  }
+
   line(actual,'#60a5fa',[],2);
   ctx.restore();
 
@@ -188,6 +206,33 @@ function renderAccuracy(coin){
     [],
     'error_pct'
   );
+
+
+  // ROLLING_ACCURACY
+  if(!el('prediction-rolling-chart')){
+    const heading=document.createElement('h3');
+    heading.textContent='최근 20건 이동평균 예측 오차';
+
+    const canvas=document.createElement('canvas');
+    canvas.id='prediction-rolling-chart';
+    canvas.style.width='100%';
+    canvas.style.height='220px';
+
+    panel.appendChild(heading);
+    panel.appendChild(canvas);
+  }
+
+  const rolling=rows.map((r,i)=>{
+    const window=rows.slice(Math.max(0,i-19),i+1);
+    return {
+      t:r.t,
+      error_pct:window.reduce(
+        (a,b)=>a+b.error_pct,0
+      )/window.length
+    };
+  }).slice(-100);
+
+  draw('prediction-rolling-chart',rolling,[],'error_pct');
 
   const n=recent.length;
 
