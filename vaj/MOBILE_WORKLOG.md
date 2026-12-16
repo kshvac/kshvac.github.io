@@ -40,3 +40,7 @@
 ## 2026-12-16 KST — 첫 화면 기본 조회 3시간
 - 사용자 요청에 따라 기존 index.html의 조회 범위 선택/숨은 버튼 및 digitalx-dashboard.js 초기 hours를 24→3으로 일치시킴. 공통 시간축 재사용: 과거 3시간 + 기준 분봉 이후 30분. 1~24시간 선택, 오버레이, 하단 연동 및 자동매매 유지. 변경 JS URL 캐시 버전 갱신.
 - PASS: HTML 기본값/aria/JS 초기값 일치, 기존 24개 옵션 유지, JS 구문, 기존 alignedTimeWindow의 3시간+30분 경계 확인. PENDING: 실제 Pages 배포 및 브라우저 첫 화면 확인. 자체평가 GOOD(최소 변경), PENDING(실제 화면). 개발원칙 예습·복습, AWS 작업 없음.
+
+### 기본 3시간 게시 재확인
+- 2026-12-16 KST: 사용자 화면에는 24시간이 남아 있어 main 재확인. 커밋 87f13645a9a8858498f00303fa87cdb4c76608f5의 index.html 기본 selected=3, 숨은 data-hours=3 aria-pressed=true, JS hours=3 모두 유지. 기존 PASS 반복이나 소스 재수정 불필요.
+- GitHub Pages build and deployment [실행 기록](https://github.com/kshvac/kshvac.github.io/actions/runs/49817445871)에서 동일 커밋 completed/success 확인(PASS). 사용자의 실제 브라우저에 새 HTML/JS가 수신됐는지는 PENDING; 캐시 또는 게시 시차는 가능성이지 확정 원인이 아님. 새 쿼리 주소/강력 새로고침으로 확인. 자동매매 및 AWS 변경 없음. 개발원칙 예습·복습.
