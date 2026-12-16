@@ -14,3 +14,10 @@
 - 개발원칙 예습 및 복습. 기존 공개 CSV는 timestamp,time_utc,side만 포함하여 주문 유형을 구분하지 못함. V30 신호와 체결이 함께 나열되어 혼동 발생.
 - 기존 readMarket/viewWindow/chart/event list 재사용. order_type=limit인 확인 자료만 실제 체결 목록과 기본 그래프에 표시. V30 신호는 그래프에서 선택적으로 켤 수 있고 목록에는 표시하지 않음. 미체결·시장가·unknown 제외. 기존 미분류 CSV는 오류/미게시로 표시하고 시각만으로 지정가를 추정하지 않음. 캐시 갱신을 위해 모듈 URL 버전 변경.
 - 데이터 공급 측 주문 유형 추가 필요. 기존 자동매매 코드 및 장부 미변경. 브라우저와 공개 배포 검증 PENDING.
+
+### 지정가 표시 연결 및 검증
+- 웹 커밋 [5c20146b](https://github.com/kshvac/kshvac.github.io/commit/5c20146b9431a343620bd1dfcf8fcac0e4a5d570).
+- 데이터 공급 개발 커밋 [f405aa14](https://github.com/kshvac/BTC-WLD-Trading/commit/f405aa14b7c6bbf59805cd89a9a53ddd0fd8eab5), [df908b7c](https://github.com/kshvac/BTC-WLD-Trading/commit/df908b7c23f13926c6dded983249ff96492a8ffe). 기존 export_digitalx_fills.py에서 거래소 체결 archive와 확인된 정산 장부를 주문 ID/코인/방향으로 내부 연결하고, 기존 공개 3개 열에 order_type만 추가. 확인된 양의 체결과 exchangeOrderType 근거 필요, 예상 주문 유형만으로 분류 금지. 과거 근거 없는 주문 unknown, 동일 시각/방향에 혼합 유형이면 unknown. 주문 ID·잔고·수량·개인정보 추가 게시 없음. 기존 CSV 이력 유지 및 fills-only publisher 구/신 스키마 호환. S3 게시 키·권한·거래 실행 모듈 변경 없음.
+- PASS: 실제 커밋의 JS readLimitFills 함수에 합성 데이터로 지정가 매수/매도, 시장가 및 unknown 제외, 구형 미분류 CSV 거부, 빈 신규 CSV 확인; 목록의 신호 제외 및 체크박스 기본 OFF 정적 확인.
+- PENDING: AWS 기존 게시 소스 일치 여부, 신규 exporter 자체 테스트, 게시 및 공개 데이터 반영, 실제 RC3 체결 데이터와 웹 표시 대조. 웹 반영 전/구형 feed는 미게시 또는 조회 실패로 표시하며 실제 체결 0건으로 단정하지 않음. AWS 운영 거래 프로그램은 수정하지 않는다.
+- 자체평가 GOOD(기존 데이터/표시 모듈 재사용 및 근거 없는 지정가 분류 방지), PENDING(게시/실제 브라우저와 거래 검증). 다음: AWS에서 기존 두 게시 파일만 고정 커밋으로 안전하게 교체하고 기존 게시 작업으로 확인.
