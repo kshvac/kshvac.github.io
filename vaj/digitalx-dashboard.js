@@ -15,7 +15,7 @@ const fmtPrice = value => value.toLocaleString('ko-KR', { maximumFractionDigits:
 const fmtIndex = value => value.toFixed(6);
 const indicatorTitles = { v: 'V30 · 30분 가격 변화', a: 'A30 · V30의 1분 변화', j: 'J30 · A30의 1분 변화' };
 const panelColor = { price: '#72d5c2', v: '#7adcc5', a: '#ffd18b', j: '#ec9ac3' };
-let coin = 'BTC', interval = HALF_HOUR, hours = 24, key = 'v';
+let coin = 'BTC', interval = HALF_HOUR, hours = 3, key = 'v';
 let data = null, fills = [], fillSource = null, plotFocus = null, view = null, axis = null;
 let generation = 0, marketSource = null, marketRefreshing = false, request = null;
 
