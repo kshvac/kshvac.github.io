@@ -77,3 +77,75 @@ footer { display: flex; align-items: center; justify-content: space-between; fle
   .price-plot { height: 220px; }.indicator-plot { height: 155px; }
   .panel-title { padding: 8px 9px; }.group button { padding-inline: 7px; }
 }
+
+/* Mobile layout only: preserve desktop charts, data sources and controls. */
+@media (max-width: 650px) {
+  body { min-width: 0; }
+  main { width: calc(100% - 16px); padding: 12px 0 24px; }
+  .header { align-items: center; gap: 8px; }
+  .identity { min-width: 0; }
+  .identity > div { min-width: 0; }
+  h1 { font-size: clamp(1.02rem, 4.5vw, 1.45rem); line-height: 1.25; }
+  .identity p { font-size: .75rem; }
+  .refresh { flex: none; min-height: 44px; padding: 6px 9px; font-size: .8rem; }
+  .status { font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; }
+  .status > span:last-child { flex: 1; min-width: 0; }
+  .source-note { min-height: 0; font-size: .77rem; overflow-wrap: anywhere; }
+
+  .toolbar {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px; margin: 10px 0;
+  }
+  .toolbar .picker { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+  .toolbar .picker:last-child { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 10px; }
+  .toolbar .picker:last-child > span { flex: none; }
+  #ranges { flex: 1; min-width: 0; padding: 0; border: 0; background: none; }
+  #range-select { width: 100%; min-height: 44px; font-size: 16px !important; }
+  .group { min-width: 0; }
+  .group button { min-height: 44px; min-width: 0; flex: 1; padding: 5px 6px; font-size: .9rem; }
+  select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  .metric { min-height: 56px; padding: 6px 7px; }
+  .metric:first-child { grid-column: 1 / -1; min-height: 62px; padding: 7px 11px; }
+  .metric small { font-size: .75rem; }
+  .metric strong { font-size: clamp(.75rem, 3.45vw, 1rem); line-height: 1.35; letter-spacing: -.025em; }
+  .metric:first-child strong { font-size: clamp(1.35rem, 6vw, 1.9rem); }
+
+  .charts { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .panel { min-width: 0; }
+  .panel-title { padding: 10px 9px 6px; gap: 6px; }
+  .panel-title > div:first-child { min-width: 0; }
+  .panel-title p { font-size: .75rem; overflow-wrap: anywhere; }
+  .plot { margin: 0 4px 4px 0; min-width: 0; }
+  .price-plot { height: clamp(240px, 65vw, 340px); }
+  .indicator-plot { height: clamp(180px, 48vw, 255px); }
+  .markers { gap: 4px 10px; width: 100%; }
+  .markers label { min-height: 44px; font-size: .84rem; gap: 5px; }
+  .markers input { width: 18px; height: 18px; flex: none; }
+  .legend { gap: 4px 10px; margin: 0 9px 9px; font-size: .75rem; }
+  #indicators { width: 100%; }
+  .event-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px 8px 10px; }
+  .event { min-height: 44px; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: .8rem; padding: 6px; line-height: 1.4; }
+  .event-empty { grid-column: 1 / -1; }
+  footer { margin: 10px 0; }
+
+  #prediction-panel { padding: 10px 8px; overflow-wrap: anywhere; }
+  #prediction-panel h2 { font-size: 1.03rem; margin-bottom: 6px; }
+  #prediction-panel h3 { font-size: .92rem; margin: 14px 0 6px; }
+  #prediction-panel p { font-size: .82rem; line-height: 1.5; margin: 5px 0; color: var(--muted); }
+  #prediction-coin { width: 100%; min-height: 44px; margin: 5px 0; padding: 6px 10px; font: inherit; font-size: 16px; color: var(--ink); background: #182738; border: 1px solid #52677b; border-radius: 8px; }
+  #prediction-panel canvas { display: block; width: 100%; max-width: 100%; }
+  #prediction-panel #prediction-price { height: clamp(225px, 59vw, 300px) !important; }
+  #prediction-panel #prediction-v30 { height: clamp(190px, 51vw, 260px) !important; }
+  #prediction-panel #prediction-error-chart,
+  #prediction-panel #prediction-rolling-chart { height: clamp(175px, 46vw, 240px) !important; }
+  #prediction-direction-summary, #prediction-research-summary { font-size: .82rem; }
+  #prediction-direction-summary { padding: 8px 0 !important; }
+}
+@media (max-width: 350px) {
+  .identity .logo { display: none; }
+  .metric strong { font-size: .75rem; }
+  .metric:first-child strong { font-size: 1.35rem; }
+  .event-list { grid-template-columns: minmax(0, 1fr); }
+}
