@@ -103,19 +103,71 @@ export function readLimitFills(text) {
   }).sort((a, b) => a.time - b.time);
 }
 
-export function viewWindow(market, fills, hours, interval, now = Date.now()) {
-  const last = market.at(-1)?.time ?? 0;
+// Shared chart contract: all four time-series charts use candle CLOSE times.
+// Only the last verified market price anchors the selected history + 30 min.
+export function alignedTimeWindow(market, hours) {
+  const row = market?.findLast(p => Number.isFinite(p.price) && p.price > 0);
+  if (!row || !Number.isFinite(hours) || hours <= 0) return null;
+  return { start: row.time - hours*60*MINUTE, origin: row.time, end: row.time+HALF_HOUR };
+}
+export function alignedForecasts(forecasts) {
+  // Existing JSON exporter uses the candle OPEN timestamp; readMarket uses CLOSE.
+  return (forecasts ?? []).filter(f => Number.isSafeInteger(f.origin) &&
+    f.origin % MINUTE === 0 && Array.isArray(f.points)).map(f => ({
+    ...f, origin: f.origin+MINUTE,
+    points: f.points.filter(p => Number.isSafeInteger(p.t) && p.t % MINUTE === 0)
+      .map(p => ({...p,t:p.t+MINUTE}))
+  }));
+}
+export function chartInsets(w) { return {left:Math.min(84,Math.max(66,w*.23)),right:w-10}; }
+export function alignedTicks(axis,w) {
+  const count=w>=650?6:3;
+  return Array.from({length:count},(_,i) => i===0?axis.start:i===count-1?axis.end:
+    Math.round((axis.start+(axis.end-axis.start)*i/(count-1))/MINUTE)*MINUTE);
+}
+const chartFormatter = new Intl.DateTimeFormat('ko-KR',{
+  timeZone:'Asia/Seoul',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+});
+export function alignedTimeLabel(t) { return chartFormatter.format(t); }
+export function paintAlignedGuide(ctx,axis,x,left,right,top,bottom,w) {
+  ctx.save();
+  const at=x(axis.origin);
+  ctx.fillStyle='rgba(251,146,60,.065)';
+  ctx.fillRect(at,top,right-at,bottom-top);
+  ctx.strokeStyle='#cbd5e1';ctx.lineWidth=1;ctx.setLineDash([3,4]);
+  ctx.beginPath();ctx.moveTo(at,top);ctx.lineTo(at,bottom);ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font='11px system-ui,sans-serif';ctx.textBaseline='top';ctx.fillStyle='#a9bed1';
+  const ticks=alignedTicks(axis,w);
+  ticks.forEach((t,i)=>{
+    const px=x(t);
+    ctx.strokeStyle='rgba(169,190,209,.12)';
+    ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,bottom);ctx.stroke();
+    ctx.textAlign=i===0?'left':i===ticks.length-1?'right':'center';
+    ctx.fillText(alignedTimeLabel(t),px,bottom+8);
+  });
+  ctx.restore();
+}
+let sharedChartView = null;
+export function getSharedChartView() { return sharedChartView; }
+export function publishSharedChartView(value) {
+  sharedChartView=value;
+  window.dispatchEvent(new CustomEvent('vaj-aligned-view'));
+}
+
+export function viewWindow(market, fills, hours, interval, now = Date.now(), axis = null) {
+  const last = axis?.origin ?? market.at(-1)?.time ?? 0;
   const lastFill = fills.at(-1)?.time ?? 0;
-  const end = Math.max(last, Math.min(lastFill, now));
-  const start = end - hours * 60 * MINUTE;
-  const visible = market.filter(row => row.time >= start && row.time <= end);
+  const end = axis?.end ?? Math.max(last, Math.min(lastFill, now));
+  const start = axis?.start ?? end - hours * 60 * MINUTE;
+  const visible = market.filter(row => row.time >= start && row.time <= (axis?.origin ?? end));
   const prices = interval === MINUTE ? visible : visible.filter(row => row.time % HALF_HOUR === 0);
   const live = interval === HALF_HOUR ? visible.findLast(row => row.price !== null) : null;
   const pending = live && live.time > Math.floor(last / HALF_HOUR) * HALF_HOUR ? live : null;
   const signals = visible.filter(row => row.side !== null).map(row => ({
     time: row.time, side: row.side, price: row.price, kind: 'signal',
   }));
-  const events = [...fills.filter(row => row.time >= start && row.time <= end), ...signals];
+  const events = [...fills.filter(row => row.time >= start && row.time <= Math.min(end,now)), ...signals];
   return { start, end, prices, visible, pending, events };
 }
 

@@ -1,4 +1,4 @@
-import { MINUTE, HALF_HOUR, readMarket, readLimitFills, viewWindow, lineSegments } from './digitalx-market.js?v=20261216limit1';
+import { MINUTE, HALF_HOUR, readMarket, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView } from './digitalx-market.js?v=20261216align1';
 
 const CLOUD = 'https://d251mfkhswowwo.cloudfront.net/';
 const $ = id => document.getElementById(id);
@@ -16,7 +16,7 @@ const fmtIndex = value => value.toFixed(6);
 const indicatorTitles = { v: 'V30 · 30분 가격 변화', a: 'A30 · V30의 1분 변화', j: 'J30 · A30의 1분 변화' };
 const panelColor = { price: '#72d5c2', v: '#7adcc5', a: '#ffd18b', j: '#ec9ac3' };
 let coin = 'BTC', interval = HALF_HOUR, hours = 24, key = 'v';
-let data = null, fills = [], fillSource = null, plotFocus = null, view = null;
+let data = null, fills = [], fillSource = null, plotFocus = null, view = null, axis = null;
 let generation = 0, marketSource = null, marketRefreshing = false, request = null;
 
 async function get(url, parse, parent) {
@@ -149,8 +149,8 @@ function chart(id, points, field, step, events, provisional = null) {
   const label = indicatePrice ? fmtPrice : fmtIndex;
   ctx.font = '11px system-ui,sans-serif';
   const labels = Array.from({ length: 5 }, (_, i) => label(hi - (hi - lo) * i / 4));
-  const left = Math.max(50, ...labels.map(value => ctx.measureText(value).width + 11));
-  const right = w - 10, top = 16, bottom = h - 25;
+  const {left,right} = chartInsets(w);
+  const top = 16, bottom = h - 28;
   const { start, end } = view;
   const x = t => left + (t - start) / (end - start) * (right - left);
   const y = value => bottom - (bottom - top) * (value - lo) / (hi - lo);
@@ -163,13 +163,7 @@ function chart(id, points, field, step, events, provisional = null) {
     ctx.strokeStyle = '#293a4c'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
   });
-  ctx.textBaseline = 'top';
-  const ticks = w >= 650 ? 6 : 3;
-  for (let i = 0; i < ticks; i++) {
-    const t = start + (end - start) * i / (ticks - 1);
-    ctx.textAlign = i === 0 ? 'left' : i === ticks - 1 ? 'right' : 'center';
-    ctx.fillText(timeLabel(t), x(t), bottom + 8);
-  }
+  paintAlignedGuide(ctx,axis,x,left,right,top,bottom,w);
   if (!indicatePrice && candidates.length) {
     ctx.strokeStyle = '#a6b6ca'; ctx.lineWidth = 1;
     ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(left, y(0)); ctx.lineTo(right, y(0)); ctx.stroke(); ctx.setLineDash([]);
@@ -267,13 +261,16 @@ function renderEvents() {
 
 function render() {
   renderMetrics();
-  view = data ? viewWindow(data, fills, hours, interval) : null;
+  axis = alignedTimeWindow(data,hours);
+  view = axis ? viewWindow(data, fills, hours, interval, Date.now(), axis) : null;
   plotFocus = null;
   $('price-title').textContent = '디지털엑스 ' + (interval / MINUTE) + '분 종가';
-  $('price-note').textContent = view ? timeLabel(view.start) + ' – ' + timeLabel(view.end) + ' KST · KRW' : '원화(KRW) · 한국시간';
+  $('price-note').textContent = view ? timeLabel(view.start) + ' – ' + timeLabel(view.end) + ' KST · KRW · 기준 '+timeLabel(axis.origin)+' 이후 30분' : '원화(KRW) · 한국시간';
+  $('indicator-note').textContent = axis ? timeLabel(axis.start)+' – '+timeLabel(axis.end)+' KST · 확정 1분봉' : '확정 1분봉마다 계산';
   $('indicator-title').textContent = indicatorTitles[key];
   $('live-key').hidden = !view?.pending;
   renderEvents(); draw();
+  publishSharedChartView({coin,hours,interval,axis,market:data ?? []});
 }
 
 for (const [id, attribute, update] of [

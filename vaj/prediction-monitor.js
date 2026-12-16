@@ -1,17 +1,18 @@
+import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide } from './digitalx-market.js?v=20261216align1';
 const URL =
   'https://d251mfkhswowwo.cloudfront.net/prediction_public.json';
 
 let data = null;
 const el = id => document.getElementById(id);
 
-// Existing prediction feed uses one-minute candle timestamps consistently.
+// Shared market data is already normalized to verified candle CLOSE times.
 // Only observed positive prices enter the exact V30=0 reference.
 const MINUTE_MS = 60000;
 function zeroReference(actual, now = Date.now()) {
   const prices = new Map(), conflicts = new Set();
   for (const p of actual) {
     if (!Number.isSafeInteger(p.t) || p.t % MINUTE_MS !== 0 ||
-        p.t + MINUTE_MS > now || !Number.isFinite(p.price) || p.price <= 0) continue;
+        p.t > now || !Number.isFinite(p.price) || p.price <= 0) continue;
     if (prices.has(p.t) && prices.get(p.t) !== p.price) conflicts.add(p.t);
     prices.set(p.t, p.price);
   }
@@ -69,7 +70,7 @@ function showReferenceDetail() {
   output.textContent='+'+h+'분 ('+kstMinute(p.t)+' KST 분봉) · 기준 '+base+compare;
 }
 
-function draw(id, actual, forecasts, key, zero = null) {
+function draw(id, actual, forecasts, key, zero = null, axis = null) {
   const canvas = el(id);
   const w = canvas.clientWidth;
   if (!w) return;
@@ -82,8 +83,8 @@ function draw(id, actual, forecasts, key, zero = null) {
   ctx.scale(dpr,dpr);
 
   const overlay = key==='price' && zero && el('zero-reference-toggle').checked;
-  const start = overlay ? Math.max(actual[0]?.t ?? zero.origin, zero.origin-60*MINUTE_MS) : actual[0]?.t;
-  const end = overlay ? zero.origin+30*MINUTE_MS : Math.max(
+  const start = axis?.start ?? actual[0]?.t;
+  const end = axis?.end ?? Math.max(
     actual.at(-1)?.t || 0,
     ...forecasts.flatMap(f=>f.points.map(p=>p.t))
   );
@@ -109,13 +110,13 @@ function draw(id, actual, forecasts, key, zero = null) {
   lo-=pad;
   hi+=pad;
 
-  const left=Math.min(78, Math.max(54, w*.22)), right=w-12;
+  const {left,right}=chartInsets(w);
   if(right<=left || h<=45)return;
   const top=15, bottom=h-28;
   const x=t=>left+(t-start)/(end-start)*(right-left);
   const y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
 
-  ctx.font='11px sans-serif';
+  ctx.font='11px system-ui,sans-serif';
 
   for(let i=0;i<=4;i++){
     const v=lo+(hi-lo)*i/4;
@@ -124,12 +125,13 @@ function draw(id, actual, forecasts, key, zero = null) {
     ctx.moveTo(left,y(v));
     ctx.lineTo(right,y(v));
     ctx.stroke();
-    ctx.fillStyle='#a0aec0';
+    ctx.fillStyle='#a0aec0';ctx.textAlign='right';ctx.textBaseline='middle';
     ctx.fillText(key==='price'
-      ? Math.round(v).toLocaleString('ko-KR')
-      : v.toFixed(5),3,y(v)+4);
+      ? v.toLocaleString('ko-KR',{maximumFractionDigits:2})
+      : v.toFixed(6),left-5,y(v));
   }
 
+  if(axis)paintAlignedGuide(ctx,axis,x,left,right,top,bottom,w);
   ctx.save();
   ctx.beginPath();
   ctx.rect(left,top,right-left,bottom-top);
@@ -198,10 +200,7 @@ function draw(id, actual, forecasts, key, zero = null) {
     for (const p of zero.reference) if (Number.isFinite(p.price)) {
       ctx.beginPath();ctx.arc(x(p.t),y(p.price),2,0,Math.PI*2);ctx.fill();
     }
-    ctx.strokeStyle='#cbd5e1';ctx.lineWidth=1;
-    ctx.setLineDash([2,4]);ctx.beginPath();ctx.moveTo(x(zero.origin),top);
-    ctx.lineTo(x(zero.origin),bottom);ctx.stroke();ctx.setLineDash([]);
-    for (const p of referenceCrossings(forecasts,zero)) {
+     for (const p of referenceCrossings(forecasts,zero)) {
       ctx.beginPath();ctx.arc(x(p.t),y(p.price),4,0,Math.PI*2);
       ctx.fillStyle=p.side==='UP'?'#22c55e':'#ef4444';ctx.fill();
       ctx.strokeStyle='#f8fafc';ctx.stroke();
@@ -222,7 +221,8 @@ function draw(id, actual, forecasts, key, zero = null) {
     } : null;
   }
 
-  ctx.fillStyle='#a0aec0';
+  if(axis)return;
+  ctx.fillStyle='#a0aec0';ctx.textAlign='left';ctx.textBaseline='alphabetic';
 
   for(let i=0;i<=3;i++){
     const t=start+(end-start)*i/3;
@@ -354,36 +354,51 @@ function renderAccuracy(coin){
     (match/n*100).toFixed(1)+'%';
 }
 
+function alignedInputs(){
+  const shared=getSharedChartView();
+  const coin=shared?.coin ?? 'BTC';
+  const axis=shared?.axis ?? null;
+  const actual=(shared?.market ?? []).map(p=>({t:p.time,price:p.price,v30:p.v}));
+  const forecasts=alignedForecasts(data?.coins?.[coin]?.forecasts).filter(f=>axis && f.origin<=axis.origin);
+  return {coin,axis,actual,forecasts};
+}
+
 function renderPrice(){
-  if(!data)return;
-  const d=data.coins[el('prediction-coin').value];
-  if(!d)return;
+  const d=alignedInputs();
   const zero=zeroReference(d.actual);
   referenceView=zero ? {zero,forecasts:d.forecasts} : null;
   const status=el('zero-reference-status');
   if(zero){
     const known=zero.reference.slice(1).filter(p=>Number.isFinite(p.price)).length;
-    const lag=Math.max(0,Math.floor((Date.now()-zero.origin-MINUTE_MS)/MINUTE_MS));
-    status.textContent='기준 분봉 '+kstMinute(zero.origin)+' KST · '+known+'/30분 확정'
+    const lag=Math.max(0,Math.floor((Date.now()-zero.origin)/MINUTE_MS));
+    status.textContent='공통 기준 분봉 종료 '+kstMinute(zero.origin)+' KST · '+known+'/30분 확정'
       +(lag>3?' · 데이터 '+lag+'분 지연 (기준 분봉 이후 구간)':'')
       +' · 예측 교차 '+referenceCrossings(d.forecasts,zero).length+'건 (체결 아님)';
   }else status.textContent='확정 가격 자료 부족';
   el('zero-reference-detail').hidden=!el('zero-reference-toggle').checked;
   el('zero-reference-minute').disabled=!zero || !el('zero-reference-toggle').checked;
   showReferenceDetail();
-  draw('prediction-price',d.actual,d.forecasts,'price',zero);
+  draw('prediction-price',d.actual,d.forecasts,'price',zero,d.axis);
+}
+function renderAligned(){
+  const d=alignedInputs();
+  el('prediction-coin').value=d.coin;
+  el('prediction-range').textContent=d.axis ?
+    kstMinute(d.axis.start)+' – '+kstMinute(d.axis.end)+' KST · 위 그래프와 동일 · 기준 '+kstMinute(d.axis.origin) :
+    '공통 가격 자료 확인 중';
+  renderPrice();
+  draw('prediction-v30',d.actual,d.forecasts,'v30',null,d.axis);
 }
 
 function render(){
+  renderAligned();
   if(!data)return;
 
-  const coin=el('prediction-coin').value;
+  const coin=alignedInputs().coin;
   const d=data.coins[coin];
+  if(!d)return;
   renderResearch(coin);
   renderAccuracy(coin);
-
-  renderPrice();
-  draw('prediction-v30',d.actual,d.forecasts,'v30');
 
   const buy=d.forecasts.filter(
     f=>f.side!=='SELL').length;
@@ -443,9 +458,10 @@ async function load(){
   }
 }
 
-el('prediction-coin').addEventListener('change',render);
+window.addEventListener('vaj-aligned-view',render);
 el('zero-reference-toggle').addEventListener('change',renderPrice);
 el('zero-reference-minute').addEventListener('input',renderPrice);
 window.addEventListener('resize',render);
 setInterval(load,60000);
+renderAligned();
 load();

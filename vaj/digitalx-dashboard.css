@@ -149,3 +149,10 @@ footer { display: flex; align-items: center; justify-content: space-between; fle
   .metric:first-child strong { font-size: 1.35rem; }
   .event-list { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Exact shared canvas margins for aligned price/V30 panels on desktop and mobile. */
+#prediction-panel { padding-inline:0; }
+#prediction-panel > :not(.plot) { margin-inline:9px; }
+#prediction-panel > #prediction-coin,
+#prediction-panel > #zero-reference-minute { width:calc(100% - 18px) !important; }
+#prediction-panel .aligned-prediction-plot canvas { display:block; }
