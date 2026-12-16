@@ -4,27 +4,95 @@ const URL =
 let data = null;
 const el = id => document.getElementById(id);
 
-function draw(id, actual, forecasts, key) {
+// Existing prediction feed uses one-minute candle timestamps consistently.
+// Only observed positive prices enter the exact V30=0 reference.
+const MINUTE_MS = 60000;
+function zeroReference(actual, now = Date.now()) {
+  const prices = new Map(), conflicts = new Set();
+  for (const p of actual) {
+    if (!Number.isSafeInteger(p.t) || p.t % MINUTE_MS !== 0 ||
+        p.t + MINUTE_MS > now || !Number.isFinite(p.price) || p.price <= 0) continue;
+    if (prices.has(p.t) && prices.get(p.t) !== p.price) conflicts.add(p.t);
+    prices.set(p.t, p.price);
+  }
+  for (const t of conflicts) prices.delete(t);
+  const origin = Math.max(...prices.keys());
+  if (!Number.isFinite(origin)) return null;
+  const reference = Array.from({length: 31}, (_, i) => ({
+    t: origin + i * MINUTE_MS,
+    price: prices.get(origin + (i - 30) * MINUTE_MS) ?? null
+  }));
+  return { origin, reference, prices };
+}
+
+function referenceCrossings(forecasts, zero) {
+  const refs = new Map(zero.reference.map(p => [p.t, p.price]));
+  const crosses = new Map();
+  // Latest reservation wins for each target minute. Never join separate paths.
+  for (const f of [...forecasts].sort((a,b) => a.origin-b.origin)) {
+    if (!Number.isSafeInteger(f.origin) || f.origin > zero.origin) continue;
+    const pts = [{t:f.origin,price:zero.prices.get(f.origin)}, ...f.points];
+    for (let i=1; i<pts.length; i++) {
+      const a=pts[i-1], b=pts[i], ra=refs.get(a.t), rb=refs.get(b.t);
+      if (b.t <= zero.origin || b.t-a.t !== MINUTE_MS ||
+          ![a.price,b.price,ra,rb].every(v => Number.isFinite(v) && v>0)) continue;
+      const da=a.price-ra, db=b.price-rb;
+      const side=da<0 && db>=0 ? 'UP' : da>0 && db<=0 ? 'DOWN' : null;
+      // A newer comparable forecast can invalidate an older crossing.
+      crosses.set(b.t, side ? {t:b.t,price:b.price,side} : null);
+    }
+  }
+  return [...crosses.values()].filter(Boolean);
+}
+
+let referenceView = null;
+const kstMinute = t => new Date(t).toLocaleString('ko-KR',{
+  timeZone:'Asia/Seoul', month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+});
+const krw = v => v.toLocaleString('ko-KR',{maximumFractionDigits:8})+'원';
+function showReferenceDetail() {
+  const output=el('zero-reference-detail');
+  if (!referenceView) {
+    output.textContent='검증된 기준 가격 자료 부족';
+    return;
+  }
+  const {zero,forecasts}=referenceView;
+  const h=Number(el('zero-reference-minute').value);
+  const p=zero.reference[h];
+  const forecast=[...forecasts].filter(f=>f.origin<=zero.origin)
+    .sort((a,b)=>b.origin-a.origin)
+    .flatMap(f=>f.points.filter(q=>q.t===p.t && Number.isFinite(q.price) && q.price>0))[0];
+  const base=Number.isFinite(p.price) ? krw(p.price) : '확정 자료 없음';
+  const compare=forecast && Number.isFinite(p.price)
+    ? ' · 예측 '+krw(forecast.price)+' · 차이 '+krw(forecast.price-p.price)
+    : ' · 비교할 예측 없음 또는 기준 자료 부족';
+  output.textContent='+'+h+'분 ('+kstMinute(p.t)+' KST 분봉) · 기준 '+base+compare;
+}
+
+function draw(id, actual, forecasts, key, zero = null) {
   const canvas = el(id);
-  const w = Math.max(280, canvas.clientWidth);
+  const w = canvas.clientWidth;
+  if (!w) return;
   const h = canvas.clientHeight || 240;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = w*dpr;
   canvas.height = h*dpr;
 
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr,dpr);
 
-  const start = actual[0]?.t;
-  const end = Math.max(
+  const overlay = key==='price' && zero && el('zero-reference-toggle').checked;
+  const start = overlay ? Math.max(actual[0]?.t ?? zero.origin, zero.origin-60*MINUTE_MS) : actual[0]?.t;
+  const end = overlay ? zero.origin+30*MINUTE_MS : Math.max(
     actual.at(-1)?.t || 0,
     ...forecasts.flatMap(f=>f.points.map(p=>p.t))
   );
 
   const points = [
     ...actual,
-    ...forecasts.flatMap(f=>f.points)
-  ].filter(p=>p.t>=start && Number.isFinite(p[key]));
+    ...forecasts.flatMap(f=>f.points),
+    ...(overlay ? zero.reference : [])
+  ].filter(p=>p.t>=start && p.t<=end && Number.isFinite(p[key]));
 
   if (!points.length || end<=start) {
     ctx.fillStyle='#a0aec0';
@@ -41,7 +109,8 @@ function draw(id, actual, forecasts, key) {
   lo-=pad;
   hi+=pad;
 
-  const left=78, right=w-12;
+  const left=Math.min(78, Math.max(54, w*.22)), right=w-12;
+  if(right<=left || h<=45)return;
   const top=15, bottom=h-28;
   const x=t=>left+(t-start)/(end-start)*(right-left);
   const y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
@@ -74,7 +143,7 @@ function draw(id, actual, forecasts, key) {
     let prev=null;
 
     for(const p of rows){
-      if(p.t<start || !Number.isFinite(p[key])){
+      if(p.t<start || p.t>end || !Number.isFinite(p[key])){
         prev=null;
         continue;
       }
@@ -122,7 +191,36 @@ function draw(id, actual, forecasts, key) {
   }
 
   line(actual,'#60a5fa',[],2);
+  if (overlay) {
+    line(zero.reference,'#fb923c',[6,4],2.4);
+    // Show isolated known reference points as dots; missing minutes stay gaps.
+    ctx.fillStyle='#fb923c';
+    for (const p of zero.reference) if (Number.isFinite(p.price)) {
+      ctx.beginPath();ctx.arc(x(p.t),y(p.price),2,0,Math.PI*2);ctx.fill();
+    }
+    ctx.strokeStyle='#cbd5e1';ctx.lineWidth=1;
+    ctx.setLineDash([2,4]);ctx.beginPath();ctx.moveTo(x(zero.origin),top);
+    ctx.lineTo(x(zero.origin),bottom);ctx.stroke();ctx.setLineDash([]);
+    for (const p of referenceCrossings(forecasts,zero)) {
+      ctx.beginPath();ctx.arc(x(p.t),y(p.price),4,0,Math.PI*2);
+      ctx.fillStyle=p.side==='UP'?'#22c55e':'#ef4444';ctx.fill();
+      ctx.strokeStyle='#f8fafc';ctx.stroke();
+    }
+    const selected=zero.reference[Number(el('zero-reference-minute').value)];
+    if(selected && Number.isFinite(selected.price)){
+      ctx.beginPath();ctx.arc(x(selected.t),y(selected.price),5,0,Math.PI*2);
+      ctx.strokeStyle='#fff';ctx.lineWidth=1.5;ctx.stroke();
+    }
+  }
   ctx.restore();
+  if (key==='price') {
+    canvas.onclick=overlay ? event=>{
+      const px=event.clientX-canvas.getBoundingClientRect().left;
+      const t=start+(px-left)/(right-left)*(end-start);
+      const h=Math.round((t-zero.origin)/MINUTE_MS);
+      if(h>=1 && h<=30){el('zero-reference-minute').value=String(h);showReferenceDetail();renderPrice();}
+    } : null;
+  }
 
   ctx.fillStyle='#a0aec0';
 
@@ -256,6 +354,26 @@ function renderAccuracy(coin){
     (match/n*100).toFixed(1)+'%';
 }
 
+function renderPrice(){
+  if(!data)return;
+  const d=data.coins[el('prediction-coin').value];
+  if(!d)return;
+  const zero=zeroReference(d.actual);
+  referenceView=zero ? {zero,forecasts:d.forecasts} : null;
+  const status=el('zero-reference-status');
+  if(zero){
+    const known=zero.reference.slice(1).filter(p=>Number.isFinite(p.price)).length;
+    const lag=Math.max(0,Math.floor((Date.now()-zero.origin-MINUTE_MS)/MINUTE_MS));
+    status.textContent='기준 분봉 '+kstMinute(zero.origin)+' KST · '+known+'/30분 확정'
+      +(lag>3?' · 데이터 '+lag+'분 지연 (기준 분봉 이후 구간)':'')
+      +' · 예측 교차 '+referenceCrossings(d.forecasts,zero).length+'건 (체결 아님)';
+  }else status.textContent='확정 가격 자료 부족';
+  el('zero-reference-detail').hidden=!el('zero-reference-toggle').checked;
+  el('zero-reference-minute').disabled=!zero || !el('zero-reference-toggle').checked;
+  showReferenceDetail();
+  draw('prediction-price',d.actual,d.forecasts,'price',zero);
+}
+
 function render(){
   if(!data)return;
 
@@ -264,7 +382,7 @@ function render(){
   renderResearch(coin);
   renderAccuracy(coin);
 
-  draw('prediction-price',d.actual,d.forecasts,'price');
+  renderPrice();
   draw('prediction-v30',d.actual,d.forecasts,'v30');
 
   const buy=d.forecasts.filter(
@@ -326,6 +444,8 @@ async function load(){
 }
 
 el('prediction-coin').addEventListener('change',render);
+el('zero-reference-toggle').addEventListener('change',renderPrice);
+el('zero-reference-minute').addEventListener('input',renderPrice);
 window.addEventListener('resize',render);
 setInterval(load,60000);
 load();
