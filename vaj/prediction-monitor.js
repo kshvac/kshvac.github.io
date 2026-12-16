@@ -1,8 +1,8 @@
-import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide } from './digitalx-market.js?v=20261216align1';
+import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide, publishPriceOverlay } from './digitalx-market.js?v=20261216overlay1';
 const URL =
   'https://d251mfkhswowwo.cloudfront.net/prediction_public.json';
 
-let data = null;
+let data = null, predictionLoadFailed = false;
 const el = id => document.getElementById(id);
 
 // Shared market data is already normalized to verified candle CLOSE times.
@@ -367,6 +367,14 @@ function renderPrice(){
   const d=alignedInputs();
   const zero=zeroReference(d.actual);
   referenceView=zero ? {zero,forecasts:d.forecasts} : null;
+  const age=Date.now()-Date.parse(data?.updated_at);
+  const feedNote=predictionLoadFailed ? '예측 조회 실패'+(data?'(직전 자료)':'') :
+    !data ? '예측 자료 연결 중' : !Number.isFinite(age) ? '예측 갱신 시각 미확인' :
+    age>180000 ? '예측 게시 지연' : '예측 자료 수신';
+  publishPriceOverlay(d.axis ? {
+    coin:d.coin,origin:d.axis.origin,forecasts:d.forecasts,zero,
+    crossings:zero?referenceCrossings(d.forecasts,zero):[],feedNote
+  } : null);
   const status=el('zero-reference-status');
   if(zero){
     const known=zero.reference.slice(1).filter(p=>Number.isFinite(p.price)).length;
@@ -444,6 +452,7 @@ async function load(){
     if(!response.ok)throw Error('HTTP '+response.status);
 
     data=await response.json();
+    predictionLoadFailed=false;
     const age=Date.now()-Date.parse(data.updated_at);
 
     el('prediction-status').textContent =
@@ -453,8 +462,10 @@ async function load(){
 
     render();
   }catch(e){
+    predictionLoadFailed=true;
     el('prediction-status').textContent =
       '예측 데이터 연결 실패 · '+e.message;
+    renderPrice();
   }
 }
 

@@ -7,7 +7,7 @@
   <meta name="description" content="디지털엑스 BTC·WLD 가격, V30과 매수·매도 시각">
   <title>디지털엑스 BTC·WLD 차트</title>
   <link rel="stylesheet" href="./digitalx-dashboard.css?v=20261216align1">
-  <script type="module" src="./digitalx-dashboard.js?v=20261216align1"></script>
+  <script type="module" src="./digitalx-dashboard.js?v=20261216overlay1"></script>
 </head>
 <body>
   <main>
@@ -40,9 +40,12 @@
           <label class="buy"><input type="checkbox" id="buy" checked><span>매수선</span></label>
           <label class="sell"><input type="checkbox" id="sell" checked><span>매도선</span></label>
           <label><input type="checkbox" id="signals"><span>V30 신호</span></label>
+          <label><input type="checkbox" id="price-overlay" checked><span>예측·기준선 겹쳐 보기</span></label>
         </div></div>
         <div class="plot price-plot"><canvas id="price" role="img" aria-label="디지털엑스 원화 가격과 매수·매도 세로선"></canvas><p class="empty" id="price-empty" hidden>선택 범위에 표시할 확정 가격이 없습니다.</p></div>
-        <div class="legend"><span><i></i>확인된 지정가 체결</span><span><i class="dash"></i>V30 0선 신호</span><span id="live-key" hidden><i class="live"></i>진행 중 30분 구간</span></div>
+        <div class="legend"><span><i style="border-color:#72d5c2"></i>선택 간격 실제 가격</span><span id="overlay-minute-key"><i style="border-color:#60a5fa"></i>1분 실제 비교선</span><span><i></i>확인된 지정가 체결</span><span><i class="dash"></i>V30 0선 신호</span><span id="live-key" hidden><i class="live"></i>진행 중 30분 구간</span></div>
+        <div class="legend" id="overlay-key"><span><i class="dash" style="border-color:#22c55e"></i>상승 예측</span><span><i class="dash" style="border-color:#ef4444"></i>하락 예측</span><span><i class="dash" style="border-color:#fb923c"></i>미래 V30=0 기준</span><span>원: 예상 교차 (체결 아님)</span></div>
+        <p id="overlay-status" class="source-note" style="margin:0 12px 8px" role="status">예측 자료 연결 중</p>
       </article>
       <article class="panel">
         <div class="panel-title"><div><h2 id="indicator-title">V30 · 30분 가격 변화</h2><p id="indicator-note">확정 1분봉마다 계산</p></div>
@@ -82,7 +85,7 @@
         style="width:100%;height:240px"></canvas></div>
       <p id="prediction-summary"></p>
     </section>
-    <script type="module" src="./prediction-monitor.js?v=20261216align1"></script>
+    <script type="module" src="./prediction-monitor.js?v=20261216overlay1"></script>
 </main>
 </body>
 </html>

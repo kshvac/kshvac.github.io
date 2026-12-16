@@ -148,6 +148,41 @@ export function paintAlignedGuide(ctx,axis,x,left,right,top,bottom,w) {
   });
   ctx.restore();
 }
+// Overlay snapshots use the same normalized candle-close time as the main view.
+let sharedPriceOverlay = null;
+export function publishPriceOverlay(value) {
+  sharedPriceOverlay=value;
+  window.dispatchEvent(new CustomEvent('vaj-price-overlay'));
+}
+export function priceOverlayFor(coin,axis) {
+  if(!axis || sharedPriceOverlay?.coin!==coin ||
+     sharedPriceOverlay.origin!==axis.origin) return null;
+  return sharedPriceOverlay;
+}
+export function overlayPriceSeries(overlay,axis) {
+  if(!overlay || !axis)return [];
+  const positive=p=>Number.isFinite(p.price)&&p.price>0;
+  const inside=p=>p.time>=axis.start&&p.time<=axis.end;
+  const result=[];
+  for(const f of overlay.forecasts ?? []) {
+    if(!Number.isSafeInteger(f.origin)||f.origin>axis.origin)continue;
+    const pts=[{t:f.origin,price:f.price},...f.points.filter(p=>p.t>f.origin)]
+      .map(p=>({time:p.t,price:positive(p)?p.price:null}));
+    // Separate paths by reservation and minute gaps. Never interpolate missing data.
+    const lines=lineSegments(pts,'price',MINUTE);
+    for(const line of lines){
+      const visible=line.filter(inside);
+      if(visible.length)result.push({kind:'forecast',side:f.side,points:visible});
+    }
+  }
+  if(overlay.zero?.origin===axis.origin){
+    for(const line of lineSegments(overlay.zero.reference.map(p=>({time:p.t,price:positive(p)?p.price:null})),'price',MINUTE)){
+      const visible=line.filter(inside);
+      if(visible.length)result.push({kind:'reference',points:visible});
+    }
+  }
+  return result;
+}
 let sharedChartView = null;
 export function getSharedChartView() { return sharedChartView; }
 export function publishSharedChartView(value) {

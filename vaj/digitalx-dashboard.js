@@ -1,4 +1,4 @@
-import { MINUTE, HALF_HOUR, readMarket, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView } from './digitalx-market.js?v=20261216align1';
+import { MINUTE, HALF_HOUR, readMarket, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20261216overlay1';
 
 const CLOUD = 'https://d251mfkhswowwo.cloudfront.net/';
 const $ = id => document.getElementById(id);
@@ -137,7 +137,15 @@ function chart(id, points, field, step, events, provisional = null) {
   let lines = lineSegments(points, field, step);
   const indicatePrice = field === 'price';
   if (!view) { $(id + '-empty').hidden = false; return; }
-  const candidates = lines.flat().map(point => point.value);
+  const overlayEnabled=indicatePrice && $('price-overlay').checked;
+  const snapshot=overlayEnabled ? priceOverlayFor(coin,axis) : null;
+  const overlay=overlayPriceSeries(snapshot,axis);
+  // 30m remains the selected chart. A thin observed 1m line gives a fair
+  // same-minute comparison with 1m forecasts, without changing the data.
+  const comparison=overlayEnabled && step===HALF_HOUR ?
+    lineSegments(view.visible,'price',MINUTE) : [];
+  const candidates = [...lines,...comparison].flat().map(point => point.value);
+  candidates.push(...overlay.flatMap(s=>s.points.map(p=>p.value)));
   if (provisional) candidates.push(provisional.price);
   if (indicatePrice) for (const event of events) if (event.kind === 'fill' && event.price !== null) candidates.push(event.price);
   if (!indicatePrice && candidates.length) candidates.push(0);
@@ -181,6 +189,20 @@ function chart(id, points, field, step, events, provisional = null) {
   }
   ctx.setLineDash([]); ctx.globalAlpha = 1;
 
+  function drawOverlayLine(points,color,dash,width,alpha=1) {
+    if(!points.length)return;
+    ctx.save();ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=width;
+    ctx.globalAlpha=alpha;ctx.setLineDash(dash);ctx.beginPath();
+    if(points.length===1){
+      ctx.arc(x(points[0].time),y(points[0].value),2.5,0,2*Math.PI);ctx.fill();
+    }else{
+      ctx.moveTo(x(points[0].time),y(points[0].value));
+      for(const p of points.slice(1))ctx.lineTo(x(p.time),y(p.value));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  for(const line of comparison)drawOverlayLine(line,'#60a5fa',[],1.1,.75);
   ctx.strokeStyle = panelColor[field]; ctx.fillStyle = panelColor[field]; ctx.lineWidth = 2;
   for (const line of lines) {
     if (line.length === 1) {
@@ -199,6 +221,19 @@ function chart(id, points, field, step, events, provisional = null) {
       ctx.stroke(); ctx.setLineDash([]);
     }
     ctx.beginPath(); ctx.arc(x(provisional.time), y(provisional.price), 3.4, 0, 2 * Math.PI); ctx.fill();
+  }
+
+  for(const s of overlay)drawOverlayLine(s.points,
+    s.kind==='reference'?'#fb923c':s.side==='SELL'?'#ef4444':'#22c55e',
+    s.kind==='reference'?[6,4]:[4,3],s.kind==='reference'?2.3:1.8);
+  if(snapshot && overlayEnabled){
+    ctx.save();ctx.strokeStyle='#f8fafc';ctx.lineWidth=1.2;
+    for(const p of snapshot.crossings ?? []){
+      if(p.t<axis.start||p.t>axis.end||!Number.isFinite(p.price))continue;
+      ctx.fillStyle=p.side==='UP'?'#22c55e':'#ef4444';
+      ctx.beginPath();ctx.arc(x(p.t),y(p.price),3.5,0,2*Math.PI);ctx.fill();ctx.stroke();
+    }
+    ctx.restore();
   }
 
   let lastLabel = -100;
@@ -228,6 +263,20 @@ function chart(id, points, field, step, events, provisional = null) {
 }
 
 function draw() {
+  const snapshot=priceOverlayFor(coin,axis);
+  const enabled=$('price-overlay').checked;
+  $('overlay-key').hidden=!enabled;
+  $('overlay-minute-key').hidden=!enabled||interval!==HALF_HOUR;
+  $('overlay-status').hidden=!enabled;
+  if(enabled){
+    const paths=overlayPriceSeries(snapshot,axis);
+    const n=paths.filter(p=>p.kind==='forecast').length;
+    $('overlay-status').textContent=!axis?'가격 자료 확인 중':
+      !snapshot?'예측·기준선 자료 연결 중':
+      (n?'표시 가능한 예측 경로 '+n+'개':'선택 범위에 표시 가능한 예측 없음')+
+      (snapshot.feedNote?' · '+snapshot.feedNote:'')+
+      ' · 주황 기준선은 예측 가격이 아닙니다.';
+  }
   const events = markedEvents();
   chart('price', view?.prices ?? [], 'price', interval, events, view?.pending);
   chart('indicator', view?.visible ?? [], key, MINUTE, events);
@@ -285,6 +334,8 @@ for (const [id, attribute, update] of [
   update(button.dataset[attribute]);
 };
 for (const id of ['buy', 'sell', 'signals']) $(id).onchange = () => { plotFocus = null; renderEvents(); draw(); };
+$('price-overlay').onchange=draw;
+window.addEventListener('vaj-price-overlay',draw);
 $('refresh').onclick = () => load();
 new ResizeObserver(draw).observe($('price'));
 setInterval(() => { if (!document.hidden) load(); }, MINUTE);
