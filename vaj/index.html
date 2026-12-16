@@ -7,7 +7,7 @@
   <meta name="description" content="디지털엑스 BTC·WLD 가격, V30과 매수·매도 시각">
   <title>디지털엑스 BTC·WLD 차트</title>
   <link rel="stylesheet" href="./digitalx-dashboard.css">
-  <script type="module" src="./digitalx-dashboard.js"></script>
+  <script type="module" src="./digitalx-dashboard.js?v=20261216limit1"></script>
 </head>
 <body>
   <main>
@@ -39,10 +39,10 @@
         <div class="markers" aria-label="표시할 매매선">
           <label class="buy"><input type="checkbox" id="buy" checked><span>매수선</span></label>
           <label class="sell"><input type="checkbox" id="sell" checked><span>매도선</span></label>
-          <label><input type="checkbox" id="signals" checked><span>V30 신호</span></label>
+          <label><input type="checkbox" id="signals"><span>V30 신호</span></label>
         </div></div>
         <div class="plot price-plot"><canvas id="price" role="img" aria-label="디지털엑스 원화 가격과 매수·매도 세로선"></canvas><p class="empty" id="price-empty" hidden>선택 범위에 표시할 확정 가격이 없습니다.</p></div>
-        <div class="legend"><span><i></i>실제 체결</span><span><i class="dash"></i>V30 0선 신호</span><span id="live-key" hidden><i class="live"></i>진행 중 30분 구간</span></div>
+        <div class="legend"><span><i></i>확인된 지정가 체결</span><span><i class="dash"></i>V30 0선 신호</span><span id="live-key" hidden><i class="live"></i>진행 중 30분 구간</span></div>
       </article>
       <article class="panel">
         <div class="panel-title"><div><h2 id="indicator-title">V30 · 30분 가격 변화</h2><p id="indicator-note">확정 1분봉마다 계산</p></div>
@@ -50,7 +50,7 @@
         <div class="plot indicator-plot"><canvas id="indicator" role="img" aria-label=" 30분 기준 지표와 매수·매도 세로선"></canvas><p class="empty" id="indicator-empty" hidden>연속된 확정 데이터가 부족합니다.</p></div>
       </article>
     </section>
-    <section class="panel events"><div class="panel-title"><div><h2>매수·매도 시각</h2><p>시각을 누르면 그래프에서 찾을 수 있습니다.</p></div><span id="event-count" class="badge">0건</span></div>
+    <section class="panel events"><div class="panel-title"><div><h2>실제 지정가 매수·매도</h2><p>확인된 체결만 표시합니다. 시각을 누르면 그래프에서 찾을 수 있습니다.</p></div><span id="event-count" class="badge">0건</span></div>
       <div id="event-list" class="event-list"></div>
     </section>
     <footer><span>디지털엑스 · 한국시간(KST)</span></footer>

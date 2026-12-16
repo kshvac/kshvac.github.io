@@ -88,6 +88,21 @@ export function readFills(text) {
     .sort((a, b) => a.time - b.time);
 }
 
+// Public fill feed only: reject old untyped CSV, never guess from dates or signals.
+export function readLimitFills(text) {
+  const { headers, rows } = csv(text);
+  if (!headers.includes('order_type')) throw new Error('지정가 확인 자료 미게시');
+  if (rows.some(row => !['limit', 'market', 'unknown'].includes(row.order_type)))
+    throw new Error('주문 유형 열 형식 오류');
+  return rows.filter(row => row.order_type === 'limit').map(row => {
+    const time = timestamp(row), side = row.side?.trim().toUpperCase();
+    if (!Number.isFinite(time) || !['BUY', 'SELL'].includes(side))
+      throw new Error('지정가 체결 시각 또는 방향 오류');
+    const price = num(row.price ?? row.filled_price);
+    return { time, side, price: price > 0 ? price : null, kind: 'fill' };
+  }).sort((a, b) => a.time - b.time);
+}
+
 export function viewWindow(market, fills, hours, interval, now = Date.now()) {
   const last = market.at(-1)?.time ?? 0;
   const lastFill = fills.at(-1)?.time ?? 0;

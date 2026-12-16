@@ -1,4 +1,4 @@
-import { MINUTE, HALF_HOUR, readMarket, readFills, viewWindow, lineSegments } from './digitalx-market.js';
+import { MINUTE, HALF_HOUR, readMarket, readLimitFills, viewWindow, lineSegments } from './digitalx-market.js?v=20261216limit1';
 
 const CLOUD = 'https://d251mfkhswowwo.cloudfront.net/';
 const $ = id => document.getElementById(id);
@@ -63,12 +63,12 @@ async function load(reset = false) {
   if (reset || !data) {
     data = null; fills = []; fillSource = null; marketSource = null; plotFocus = null; view = null;
     status(selected + ' · 디지털엑스 데이터 연결 중');
-    fillStatus('실제 체결 자료 확인 중');
+    fillStatus('실제 지정가 체결 자료 확인 중');
     render();
   }
   const [marketResult, fillResult] = await Promise.allSettled([
     getFile(selected + '_VAJ_1m.csv', readMarket, signal, rows => Date.now() - lastValid(rows)?.time > 5 * MINUTE),
-    getFile(selected + '_fills.csv', readFills, signal),
+    getFile(selected + '_fills.csv', readLimitFills, signal),
   ]);
   if (revision !== generation) return;
   marketRefreshing = false;
@@ -88,12 +88,12 @@ async function load(reset = false) {
     fills = fillResult.value.data;
     fillSource = fillResult.value.source;
     const latest = fills.at(-1);
-    const notice = latest ? '마지막 확인 체결 ' + detailFormatter.format(latest.time) + ' KST'
-      : '체결 파일에 표시할 주문이 없습니다.';
+    const notice = latest ? '마지막 확인 지정가 체결 ' + detailFormatter.format(latest.time) + ' KST'
+      : '공개 자료에 확인된 지정가 체결이 없습니다.';
     fillStatus(notice + (fillSource === 'backup' ? ' · 게시 보관본' : '') +
       (fills.length && fills.every(row => row.price === null) ? ' · 시각만 제공' : ''), fillSource === 'backup');
   } else {
-    fillStatus(fills.length ? '새 체결 조회 실패 · 직전 체결 표시' : '체결 자료 조회 실패 · 가격과 V30 신호는 표시합니다.', true);
+    fillStatus(fills.length ? '새 지정가 체결 조회 실패 · 직전 확인 자료 표시' : '지정가 확인 자료 미게시 또는 조회 실패 · 미확인 거래는 표시하지 않습니다.', true);
   }
   render();
 }
@@ -241,18 +241,18 @@ function draw() {
 
 function renderEvents() {
   const list = $('event-list');
-  const events = markedEvents().sort((a, b) => b.time - a.time || (a.kind === 'fill' ? -1 : 1));
+  const events = markedEvents().filter(event => event.kind === 'fill').sort((a, b) => b.time - a.time);
   $('event-count').textContent = events.length + '건';
   list.replaceChildren();
   if (!events.length) {
-    const label = document.createElement('p'); label.className = 'event-empty'; label.textContent = '선택 범위에 표시할 체결 또는 V30 신호가 없습니다.';
+    const label = document.createElement('p'); label.className = 'event-empty'; label.textContent = fillSource === null ? '지정가 확인 자료를 불러오지 못했습니다.' : '선택 범위에 확인된 지정가 체결이 없습니다.';
     list.append(label); return;
   }
   for (const event of events.slice(0, 24)) {
     const button = document.createElement('button'); button.type = 'button';
     button.className = 'event ' + event.side.toLowerCase() + ' ' + event.kind;
     button.setAttribute('aria-pressed', String(plotFocus === event));
-    const used = event.kind === 'fill' ? '체결' : '신호';
+    const used = '지정가 체결';
     const eventTime = event.kind === 'fill' ? detailFormatter.format(event.time) : timeLabel(event.time);
     button.textContent = eventTime + ' ' + sideLabel(event.side) + ' ' + used;
     button.title = event.kind === 'fill' && event.price !== null ? '체결가 ' + fmtPrice(event.price) + '원' : button.textContent;
