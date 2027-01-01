@@ -92,7 +92,7 @@ export function readDirectSQL(text, now = Date.now()) {
   const doc = JSON.parse(text);
   if (!hasKeys(doc, ['schema','source','cutoff','generated_at','coins']) ||
       doc.schema !== SQL_SCHEMA || doc.source !== 'DIRECT_RAW_SQL' ||
-      !hasKeys(doc.coins, ['BTC','WLD']) ||
+      !(hasKeys(doc.coins, ['BTC','WLD']) || hasKeys(doc.coins, ['BTC','WLD','ETH'])) ||
       !Number.isSafeInteger(doc.cutoff) || doc.cutoff <= 0 || doc.cutoff % MINUTE ||
       doc.cutoff + MINUTE > now ||
       typeof doc.generated_at !== 'string' || !/Z$/.test(doc.generated_at))
@@ -103,7 +103,7 @@ export function readDirectSQL(text, now = Date.now()) {
     throw new Error('SQL 공개 자료 시간 오류');
   const market = {};
   const keys = {};
-  for (const coin of ['BTC','WLD']) {
+  for (const coin of ['BTC','WLD','ETH'].filter(c=>Object.hasOwn(doc.coins,c))) {
     const rows = doc.coins[coin];
     if (!Array.isArray(rows) || !rows.length || rows.length > SQL_MAX_MINUTES)
       throw new Error('SQL 공개 자료 범위 오류');
@@ -122,7 +122,7 @@ export function readDirectSQL(text, now = Date.now()) {
       previous=row.timestamp;
     }
     keys[coin]=Array.from(input.keys());
-    if (keys[coin].at(-1)!== doc.cutoff || !Array.from(input.values()).some(row=>row.valid))
+    if ((coin !== 'ETH' && keys[coin].at(-1)!== doc.cutoff) || !Array.from(input.values()).some(row=>row.valid))
       throw new Error('SQL 공개 분봉 종료 또는 유효성 오류');
     market[coin]=deriveMarket(input,keys[coin],true);
   }

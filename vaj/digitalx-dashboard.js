@@ -1,4 +1,4 @@
-import { MINUTE, HALF_HOUR, readMarket, readDirectSQL, SQL_FILE, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20270101du03v1';
+import { MINUTE, HALF_HOUR, readMarket, readDirectSQL, SQL_FILE, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20270101ethv1';
 
 const CLOUD = 'https://d251mfkhswowwo.cloudfront.net/';
 const $ = id => document.getElementById(id);
@@ -88,10 +88,13 @@ async function load(reset = false) {
   if(mode==='sql'){
     try{
       const result=await getSQL(signal);
-      marketResult={status:'fulfilled',value:{data:result.data.market[selected],source:result.source}};
+      marketResult=result.data.market[selected]
+        ? {status:'fulfilled',value:{data:result.data.market[selected],source:result.source}}
+        : {status:'missing-eth'};
     }catch(error){
       if(signal.aborted || revision!==generation)return;
       if(data && marketSource?.startsWith('sql-')) marketResult={status:'rejected'};
+      else if(selected==='ETH') marketResult={status:'missing-eth'};
       else{
         try{
           const archive=await archivedMarket();
@@ -114,9 +117,12 @@ async function load(reset = false) {
     const freshness = lag > 3 ? ' · 가격 게시 지연 ' + (lag >= 60
       ? Math.floor(lag / 60).toLocaleString('ko-KR') + '시간 ' + (lag % 60) + '분' : lag + '분') : '';
     const label=marketSource==='archive-fallback'?'SQL 공개 자료 미게시/조회 실패 · 이전 CSV 보관본 (새 자료 아님)':
-      marketSource==='sql-feed'?'직접 SQL 공개 자료':marketSource==='sql-backup'?'직접 SQL 공개 보관본':'이전 CSV 자료 (새 SQL 자료 아님)';
+      marketSource==='sql-feed'?(selected==='ETH'?'ETH 독립 SQL 공개 자료':'직접 SQL 공개 자료'):marketSource==='sql-backup'?'직접 SQL 공개 보관본':'이전 CSV 자료 (새 SQL 자료 아님)';
     status(selected + '/KRW · '+label+' · 최근 확정 가격 ' + timeLabel(row.time) + ' KST' + freshness,
       lag > 3 || !marketSource.startsWith('sql-') || marketSource==='sql-backup');
+  } else if (marketResult.status==='missing-eth') {
+    data=null;marketSource=null;view=null;
+    status('ETH/KRW · SQL 공개 시세 미게시 또는 조회 실패 · 임의 가격/이전 CSV 대체 없음',true);
   } else if (data) status(selected + ' · 새 자료 조회 실패 · 직전 '+(marketSource?.startsWith('sql-')?'SQL':'이전')+' 자료 표시', true);
   else status(selected + (mode==='sql'?' · SQL 공개 자료 미게시 또는 조회 실패 · 표시할 자료 없음':' · 이전 자료 조회 실패'), true);
   if(mode==='sql'){
@@ -356,6 +362,7 @@ function render() {
   $('indicator-note').textContent = axis ? timeLabel(axis.start)+' – '+timeLabel(axis.end)+' KST · 확정 1분봉' : '확정 1분봉마다 계산';
   $('indicator-title').textContent = indicatorTitles[key];
   $('live-key').hidden = !view?.pending;
+  $('coins').querySelector('[data-coin="ETH"]').disabled=sourceMode==='archive';
   $('historical-events').hidden = sourceMode!=='archive';
   $('fill-legend').hidden = sourceMode!=='archive';
   for (const id of ['buy','sell']) { $(id).disabled=sourceMode!=='archive'; $(id).closest('label').hidden=sourceMode!=='archive'; }
@@ -379,7 +386,13 @@ for (const [id, attribute, update] of [
   update(button.dataset[attribute]);
 };
 for (const id of ['buy', 'sell', 'signals']) $(id).onchange = () => { plotFocus = null; renderEvents(); draw(); };
-$('data-source').onchange=()=>{sourceMode=$('data-source').value;load(true);};
+$('data-source').onchange=()=>{
+  sourceMode=$('data-source').value;
+  if(sourceMode==='archive' && coin==='ETH'){
+    coin='BTC'; $('coins').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.coin==='BTC')));
+  }
+  load(true);
+};
 $('price-overlay').onchange=draw;
 window.addEventListener('vaj-price-overlay',draw);
 $('refresh').onclick = () => load();

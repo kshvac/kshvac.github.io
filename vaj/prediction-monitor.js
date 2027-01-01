@@ -1,4 +1,4 @@
-import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide, publishPriceOverlay } from './digitalx-market.js?v=20270101du03v1';
+import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide, publishPriceOverlay } from './digitalx-market.js?v=20270101ethv1';
 const URL =
   'https://d251mfkhswowwo.cloudfront.net/prediction_public.json';
 
