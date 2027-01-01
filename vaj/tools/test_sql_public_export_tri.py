@@ -32,6 +32,19 @@ class TriPublic(unittest.TestCase):
         self.assertEqual(a["cutoff"],d["cutoff"]+8*base.MINUTE)
         b=x.snapshot(fixture(later),later,a,self.pts(later))
         self.assertEqual(b["coins"]["ETH"][-1]["timestamp"],b["cutoff"])
+    def test_public_primary_does_not_require_turnover(self):
+        end=fixture(self.now)["cutoff"]
+        pair={c:{t:tuple(v) for t,v in rows} for c,rows in fixture(self.now)["pair"].items()}
+        cp={c:(1,"a",2,"b") for c in base.COINS}
+        ch=SimpleNamespace(checkpoints=lambda db:cp,
+            current_snapshot=lambda db,end,now,return_window:(pair,{},{"BTC":{"turnover_5m":None},"WLD":{"turnover_5m":None}},
+                 {c:{"observed_us":2} for c in base.COINS},{c:{"tickers":[(2,)]} for c in base.COINS}))
+        result=x.capture_primary(None,ch,end,self.now)
+        out=x.snapshot(result,self.now,None)
+        self.assertEqual(len(out["coins"]["BTC"]),182)
+        ch.checkpoints=lambda db:{"BTC":(1,),"WLD":(1,)}
+        ch.current_snapshot=lambda *a,**k:(pair,{}, {}, {c:{"observed_us":3} for c in base.COINS},{c:{"tickers":[(2,)]} for c in base.COINS})
+        with self.assertRaisesRegex(ValueError,"TRI_PUBLIC_PRIMARY_QUOTE_BINDING"):x.capture_primary(None,ch,end,self.now)
     def test_bad_eth_rejected(self):
         d=x.snapshot(fixture(self.now),self.now,None,self.pts(self.now))
         d["coins"]["ETH"][0]["orderId"]="private"

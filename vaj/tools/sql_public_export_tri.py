@@ -144,20 +144,32 @@ def read_eth(home,contract,store,raw,grid,end,now):
 
 def verified(home):
     import i2_dual_sql_market as market
-    from research import i2_direct_sql_raw as raw,i2_direct_sql_grid as grid
+    from research import i2_direct_sql_raw as raw,i2_direct_sql_grid as grid,i2_direct_sql_channels as channels
     m,contract,storage,_,clock=market.verified(home)
     stage=home/"i2-observation"/market.STAGE
-    for mod in (raw,grid):
+    for mod in (raw,grid,channels):
         p=Path(mod.__file__).resolve();n="research/"+p.name
         need(p==stage/n and hashlib.sha256(p.read_bytes()).hexdigest()==m["research"][n],
              "TRI_PUBLIC_MODULE_SCOPE")
-    return contract,storage,clock,raw,grid
+    return contract,storage,clock,raw,grid,channels
+
+def capture_primary(db,channels,end,now):
+    # Existing checked 182-point grid and identical checkpoints/quote binding.
+    # Public price display has no liquidity precondition: turnover can be unknown.
+    before=channels.checkpoints(db)
+    pair,_,_,quotes,window=channels.current_snapshot(db,end,now,return_window=True)
+    need(channels.checkpoints(db)==before and set(pair)==set(base.COINS)==set(quotes)==set(window),
+         "TRI_PUBLIC_PRIMARY_CHANGED")
+    for c in base.COINS:
+        need(window[c]["tickers"][-1][0]==quotes[c]["observed_us"],
+             "TRI_PUBLIC_PRIMARY_QUOTE_BINDING")
+    return {"cutoff":end,"pair":{c:[[t,list(v)] for t,v in sorted(pair[c].items())] for c in base.COINS}}
 
 def prepare(home,prior_path):
-    contract,storage,clock,raw,grid=verified(home)
+    contract,storage,clock,raw,grid,channels=verified(home)
     now=datetime.now(timezone.utc);end=clock.closed_minute()
     with closing(contract.open_read(home/"live-data-guard"/storage.NAME)) as db:
-        checked=contract.check_payload(contract.capture_payload(db,end,now))
+        checked=capture_primary(db,channels,end,now)
     prior=prior_read(prior_path,int(now.timestamp()*1000))
     eth=None;reason=None
     try:
