@@ -4,23 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="디지털엑스 BTC·WLD 가격, V30과 매수·매도 시각">
+  <meta name="description" content="디지털엑스 BTC·WLD SQL 공개 시세와 V30 시장 신호 · 과거 자료 별도 조회">
   <title>디지털엑스 BTC·WLD 차트</title>
-  <link rel="stylesheet" href="./digitalx-dashboard.css?v=20261216align1">
-  <script type="module" src="./digitalx-dashboard.js?v=20261216default3h"></script>
+  <link rel="stylesheet" href="./digitalx-dashboard.css?v=20270101du03v1">
+  <script type="module" src="./digitalx-dashboard.js?v=20270101du03v1"></script>
 </head>
 <body>
   <main>
     <header class="header">
       <div class="identity">
         <span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <div><h1>디지털엑스 BTC·WLD 차트</h1><p>가격 · V30 · 매수와 매도 타이밍</p></div>
+        <div><h1>디지털엑스 BTC·WLD 차트</h1><p>공개 시세 · V30 · 역사적 자료</p></div>
       </div>
       <button class="refresh" id="refresh" type="button">새로고침</button>
     </header>
     <div id="status" class="status" role="status"><span class="lamp"></span><span>디지털엑스 데이터 연결 중</span></div>
     <div id="fills-status" class="source-note" role="status"></div>
+    <p class="source-note" id="migration-note" style="padding:0 12px">새 구조: SQL 기반 공개 시세만 표시합니다. V30 교차는 매매 조건의 일부이며 실제 주문·체결을 뜻하지 않습니다. 계좌·자산·전략별 장부는 비공개 관리 화면에서 별도로 확인합니다.</p>
     <div class="toolbar">
+      <div class="picker"><span>자료 출처</span><div class="group" aria-label="자료 출처">
+        <select id="data-source" aria-label="자료 출처 선택" style="font:inherit;color:inherit;background:#182738;border:1px solid #52677b;border-radius:8px;padding:8px;max-width:100%"><option value="sql" selected>새 SQL 공개 자료</option><option value="archive">이전 자료 (보관본)</option></select>
+      </div></div>
       <div class="picker"><span>코인</span><div class="group" id="coins" aria-label="코인 선택">
         <button type="button" data-coin="BTC" aria-pressed="true">BTC</button><button type="button" data-coin="WLD" aria-pressed="false">WLD</button>
       </div></div>
@@ -39,11 +43,11 @@
         <div class="markers" aria-label="표시할 매매선">
           <label class="buy"><input type="checkbox" id="buy" checked><span>매수선</span></label>
           <label class="sell"><input type="checkbox" id="sell" checked><span>매도선</span></label>
-          <label><input type="checkbox" id="signals"><span>V30 신호</span></label>
+          <label><input type="checkbox" id="signals"><span>V30 교차 (체결 아님)</span></label>
           <label><input type="checkbox" id="price-overlay" checked><span>예측·기준선 겹쳐 보기</span></label>
         </div></div>
         <div class="plot price-plot"><canvas id="price" role="img" aria-label="디지털엑스 원화 가격과 매수·매도 세로선"></canvas><p class="empty" id="price-empty" hidden>선택 범위에 표시할 확정 가격이 없습니다.</p></div>
-        <div class="legend"><span><i style="border-color:#72d5c2"></i>선택 간격 실제 가격</span><span id="overlay-minute-key"><i style="border-color:#60a5fa"></i>1분 실제 비교선</span><span><i></i>확인된 지정가 체결</span><span><i class="dash"></i>V30 0선 신호</span><span id="live-key" hidden><i class="live"></i>진행 중 30분 구간</span></div>
+        <div class="legend"><span><i style="border-color:#72d5c2"></i>선택 간격 실제 가격</span><span id="overlay-minute-key"><i style="border-color:#60a5fa"></i>1분 실제 비교선</span><span id="fill-legend" hidden><i></i>이전 자료의 지정가 체결</span><span><i class="dash"></i>V30 0선 신호</span><span id="live-key" hidden><i class="live"></i>기준 시점의 부분 30분 구간</span></div>
         <div class="legend" id="overlay-key"><span><i class="dash" style="border-color:#22c55e"></i>상승 예측</span><span><i class="dash" style="border-color:#ef4444"></i>하락 예측</span><span><i class="dash" style="border-color:#fb923c"></i>미래 V30=0 기준</span><span>원: 예상 교차 (체결 아님)</span></div>
         <p id="overlay-status" class="source-note" style="margin:0 12px 8px" role="status">예측 자료 연결 중</p>
       </article>
@@ -53,13 +57,13 @@
         <div class="plot indicator-plot"><canvas id="indicator" role="img" aria-label=" 30분 기준 지표와 매수·매도 세로선"></canvas><p class="empty" id="indicator-empty" hidden>연속된 확정 데이터가 부족합니다.</p></div>
       </article>
     </section>
-    <section class="panel events"><div class="panel-title"><div><h2>실제 지정가 매수·매도</h2><p>확인된 체결만 표시합니다. 시각을 누르면 그래프에서 찾을 수 있습니다.</p></div><span id="event-count" class="badge">0건</span></div>
+    <section class="panel events" id="historical-events" hidden><div class="panel-title"><div><h2>이전 자료의 지정가 매수·매도</h2><p>보관 자료 중 지정가로 확인된 체결만 표시합니다. 새 전략의 거래는 아닙니다.</p></div><span id="event-count" class="badge">0건</span></div>
       <div id="event-list" class="event-list"></div>
     </section>
     <footer><span>디지털엑스 · 한국시간(KST)</span></footer>
 
     <section id="prediction-panel" class="panel">
-      <h2>미래 가격 및 V30 예측</h2>
+      <h2>미래 V30=0 기준선 · 이전 예측 자료</h2>
       <p id="prediction-status">예측 데이터 연결 중</p>
       <select id="prediction-coin" disabled aria-label="상단에서 선택한 코인">
         <option>BTC</option>
@@ -67,7 +71,7 @@
       </select>
       <p id="prediction-range" role="status">공통 시간축 연결 중</p>
       <p>코인·조회 범위는 상단 선택과 연동됩니다. 흰 세로선 이후는 최신 확정 분봉 이후 30분입니다.</p>
-      <p>파란색: 실제 · 녹색 점선: 예약 예측 · 노란색 세로선: 예약 시점</p>
+      <p>파란색: 확인된 시세 · 주황 점선: 확정 기준 가격. 이전 자료의 예측은 보관본 모드에서만 표시합니다.</p>
       <h3>가격 예측 및 미래 V30=0 기준선 (KRW)</h3>
       <div class="markers">
         <label style="min-height:44px"><input type="checkbox" id="zero-reference-toggle" checked>
@@ -85,7 +89,7 @@
         style="width:100%;height:240px"></canvas></div>
       <p id="prediction-summary"></p>
     </section>
-    <script type="module" src="./prediction-monitor.js?v=20261216overlay1"></script>
+    <script type="module" src="./prediction-monitor.js?v=20270101du03v1"></script>
 </main>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { MINUTE, HALF_HOUR, readMarket, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20261216overlay1';
+import { MINUTE, HALF_HOUR, readMarket, readDirectSQL, SQL_FILE, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20270101du03v1';
 
 const CLOUD = 'https://d251mfkhswowwo.cloudfront.net/';
 const $ = id => document.getElementById(id);
@@ -15,7 +15,7 @@ const fmtPrice = value => value.toLocaleString('ko-KR', { maximumFractionDigits:
 const fmtIndex = value => value.toFixed(6);
 const indicatorTitles = { v: 'V30 · 30분 가격 변화', a: 'A30 · V30의 1분 변화', j: 'J30 · A30의 1분 변화' };
 const panelColor = { price: '#72d5c2', v: '#7adcc5', a: '#ffd18b', j: '#ec9ac3' };
-let coin = 'BTC', interval = HALF_HOUR, hours = 3, key = 'v';
+let coin = 'BTC', interval = HALF_HOUR, hours = 3, key = 'v', sourceMode = 'sql';
 let data = null, fills = [], fillSource = null, plotFocus = null, view = null, axis = null;
 let generation = 0, marketSource = null, marketRefreshing = false, request = null;
 
@@ -42,6 +42,22 @@ async function getFile(name, parse, signal, needsCopy = () => false) {
   }
 }
 
+async function getSQL(signal) {
+  const stamp = '?t=' + Date.now();
+  let primary = null;
+  try { primary = await get(CLOUD+SQL_FILE+stamp, readDirectSQL, signal); }
+  catch (error) { if(signal.aborted) throw error; }
+  if(primary && Date.now()-primary.generated<=3*MINUTE)
+    return {data:primary,source:'sql-feed'};
+  try {
+    const backup = await get('./data/'+SQL_FILE+stamp, readDirectSQL, signal);
+    if (!primary || backup.generated > primary.generated)
+      return {data:backup,source:'sql-backup'};
+  } catch(error) { if(signal.aborted) throw error; }
+  if(primary) return {data:primary,source:'sql-feed'};
+  throw new Error('SQL 공개 스냅샷 미게시 또는 조회 실패');
+}
+
 function status(message, warning = false) {
   $('status').classList.toggle('warn', warning);
   $('status').lastElementChild.textContent = message;
@@ -58,18 +74,36 @@ async function load(reset = false) {
   if (marketRefreshing && !reset) return;
   request?.abort();
   request = new AbortController();
-  const revision = ++generation, selected = coin, signal = request.signal;
+  const revision = ++generation, selected = coin, mode=sourceMode, signal = request.signal;
   marketRefreshing = true;
   if (reset || !data) {
     data = null; fills = []; fillSource = null; marketSource = null; plotFocus = null; view = null;
-    status(selected + ' · 디지털엑스 데이터 연결 중');
-    fillStatus('실제 지정가 체결 자료 확인 중');
+    status(selected + (mode==='sql'?' · SQL 공개 자료 연결 중':' · 이전 자료 확인 중'));
+    fillStatus(mode==='archive'?'이전 지정가 확인 자료 확인 중':'새 전략의 체결·계좌 기록은 공개하지 않습니다.');
     render();
   }
-  const [marketResult, fillResult] = await Promise.allSettled([
-    getFile(selected + '_VAJ_1m.csv', readMarket, signal, rows => Date.now() - lastValid(rows)?.time > 5 * MINUTE),
-    getFile(selected + '_fills.csv', readLimitFills, signal),
-  ]);
+  const archivedMarket=()=>getFile(selected + '_VAJ_1m.csv', readMarket, signal,
+    rows => Date.now() - lastValid(rows)?.time > 5 * MINUTE);
+  let marketResult, fillResult=null;
+  if(mode==='sql'){
+    try{
+      const result=await getSQL(signal);
+      marketResult={status:'fulfilled',value:{data:result.data.market[selected],source:result.source}};
+    }catch(error){
+      if(signal.aborted || revision!==generation)return;
+      if(data && marketSource?.startsWith('sql-')) marketResult={status:'rejected'};
+      else{
+        try{
+          const archive=await archivedMarket();
+          marketResult={status:'fulfilled',value:{data:archive.data,source:'archive-fallback'}};
+        }catch{marketResult={status:'rejected'};}
+      }
+    }
+  }else{
+    [marketResult,fillResult]=await Promise.allSettled([
+      archivedMarket(),getFile(selected+'_fills.csv',readLimitFills,signal)
+    ]);
+  }
   if (revision !== generation) return;
   marketRefreshing = false;
   if (marketResult.status === 'fulfilled') {
@@ -78,22 +112,26 @@ async function load(reset = false) {
     const row = lastValid(data);
     const lag = Math.max(0, Math.floor((Date.now() - row.time) / MINUTE));
     const freshness = lag > 3 ? ' · 가격 게시 지연 ' + (lag >= 60
-      ? Math.floor(lag / 60).toLocaleString('ko-KR') + '시간 ' + (lag % 60) + '분'
-      : lag + '분') : '';
-    status(selected + '/KRW · 최근 확정 가격 ' + timeLabel(row.time) + ' KST' +
-      (marketSource === 'backup' ? ' · 게시 보관본' : '') + freshness, lag > 3 || marketSource === 'backup');
-  } else if (data) status(selected + ' · 새 가격 조회 실패 · 직전 자료 표시', true);
-  else status(selected + ' · 디지털엑스 가격을 불러오지 못했습니다.', true);
-  if (fillResult.status === 'fulfilled') {
+      ? Math.floor(lag / 60).toLocaleString('ko-KR') + '시간 ' + (lag % 60) + '분' : lag + '분') : '';
+    const label=marketSource==='archive-fallback'?'SQL 공개 자료 미게시/조회 실패 · 이전 CSV 보관본 (새 자료 아님)':
+      marketSource==='sql-feed'?'직접 SQL 공개 자료':marketSource==='sql-backup'?'직접 SQL 공개 보관본':'이전 CSV 자료 (새 SQL 자료 아님)';
+    status(selected + '/KRW · '+label+' · 최근 확정 가격 ' + timeLabel(row.time) + ' KST' + freshness,
+      lag > 3 || !marketSource.startsWith('sql-') || marketSource==='sql-backup');
+  } else if (data) status(selected + ' · 새 자료 조회 실패 · 직전 '+(marketSource?.startsWith('sql-')?'SQL':'이전')+' 자료 표시', true);
+  else status(selected + (mode==='sql'?' · SQL 공개 자료 미게시 또는 조회 실패 · 표시할 자료 없음':' · 이전 자료 조회 실패'), true);
+  if(mode==='sql'){
+    fills=[];fillSource=null;
+    fillStatus('공개 시세 전용 · 새 전략의 주문·체결·계좌 데이터 미표시');
+  }else if (fillResult?.status === 'fulfilled') {
     fills = fillResult.value.data;
     fillSource = fillResult.value.source;
     const latest = fills.at(-1);
-    const notice = latest ? '마지막 확인 지정가 체결 ' + detailFormatter.format(latest.time) + ' KST'
-      : '공개 자료에 확인된 지정가 체결이 없습니다.';
+    const notice = latest ? '이전 자료의 마지막 확인 지정가 체결 ' + detailFormatter.format(latest.time) + ' KST'
+      : '이전 공개 자료에 확인된 지정가 체결이 없습니다.';
     fillStatus(notice + (fillSource === 'backup' ? ' · 게시 보관본' : '') +
-      (fills.length && fills.every(row => row.price === null) ? ' · 시각만 제공' : ''), fillSource === 'backup');
-  } else {
-    fillStatus(fills.length ? '새 지정가 체결 조회 실패 · 직전 확인 자료 표시' : '지정가 확인 자료 미게시 또는 조회 실패 · 미확인 거래는 표시하지 않습니다.', true);
+      (fills.length && fills.every(row => row.price === null) ? ' · 시각만 제공' : ''), true);
+  }else{
+    fillStatus(fills.length ? '새 조회 실패 · 이전 확인 자료 표시' : '이전 지정가 확인 자료 미게시 또는 조회 실패 · 미확인 거래는 표시하지 않습니다.', true);
   }
   render();
 }
@@ -114,8 +152,8 @@ function renderMetrics() {
 }
 
 function markedEvents() {
-  return (view?.events ?? []).filter(event => $(event.side.toLowerCase()).checked &&
-    (event.kind === 'fill' || $('signals').checked));
+  return (view?.events ?? []).filter(event => event.kind==='fill' ?
+    sourceMode==='archive' && $(event.side.toLowerCase()).checked : $('signals').checked);
 }
 
 function context(id) {
@@ -318,8 +356,15 @@ function render() {
   $('indicator-note').textContent = axis ? timeLabel(axis.start)+' – '+timeLabel(axis.end)+' KST · 확정 1분봉' : '확정 1분봉마다 계산';
   $('indicator-title').textContent = indicatorTitles[key];
   $('live-key').hidden = !view?.pending;
+  $('historical-events').hidden = sourceMode!=='archive';
+  $('fill-legend').hidden = sourceMode!=='archive';
+  for (const id of ['buy','sell']) { $(id).disabled=sourceMode!=='archive'; $(id).closest('label').hidden=sourceMode!=='archive'; }
+  if(view && data){
+    const covered=Math.max(0,Math.floor((axis.origin-data[0].time)/MINUTE)+1);
+    if(covered<hours*60) $('price-note').textContent+=' · 현재 보유 범위 '+covered+'분 (누락 구간 연결 안 함)';
+  }
   renderEvents(); draw();
-  publishSharedChartView({coin,hours,interval,axis,market:data ?? []});
+  publishSharedChartView({coin,hours,interval,axis,market:data ?? [],sourceMode,marketSource});
 }
 
 for (const [id, attribute, update] of [
@@ -334,6 +379,7 @@ for (const [id, attribute, update] of [
   update(button.dataset[attribute]);
 };
 for (const id of ['buy', 'sell', 'signals']) $(id).onchange = () => { plotFocus = null; renderEvents(); draw(); };
+$('data-source').onchange=()=>{sourceMode=$('data-source').value;load(true);};
 $('price-overlay').onchange=draw;
 window.addEventListener('vaj-price-overlay',draw);
 $('refresh').onclick = () => load();

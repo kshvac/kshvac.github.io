@@ -1,8 +1,8 @@
-import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide, publishPriceOverlay } from './digitalx-market.js?v=20261216overlay1';
+import { getSharedChartView, alignedForecasts, chartInsets, paintAlignedGuide, publishPriceOverlay } from './digitalx-market.js?v=20270101du03v1';
 const URL =
   'https://d251mfkhswowwo.cloudfront.net/prediction_public.json';
 
-let data = null, predictionLoadFailed = false;
+let data = null, predictionLoadFailed = false, legacyRequest = 0, legacyActive = false;
 const el = id => document.getElementById(id);
 
 // Shared market data is already normalized to verified candle CLOSE times.
@@ -359,7 +359,7 @@ function alignedInputs(){
   const coin=shared?.coin ?? 'BTC';
   const axis=shared?.axis ?? null;
   const actual=(shared?.market ?? []).map(p=>({t:p.time,price:p.price,v30:p.v}));
-  const forecasts=alignedForecasts(data?.coins?.[coin]?.forecasts).filter(f=>axis && f.origin<=axis.origin);
+  const forecasts=shared?.sourceMode==='archive' ? alignedForecasts(data?.coins?.[coin]?.forecasts).filter(f=>axis && f.origin<=axis.origin) : [];
   return {coin,axis,actual,forecasts};
 }
 
@@ -368,7 +368,7 @@ function renderPrice(){
   const zero=zeroReference(d.actual);
   referenceView=zero ? {zero,forecasts:d.forecasts} : null;
   const age=Date.now()-Date.parse(data?.updated_at);
-  const feedNote=predictionLoadFailed ? '예측 조회 실패'+(data?'(직전 자료)':'') :
+  const feedNote=!legacyActive ? '현재 공개 시세에서 계산한 기준선 (이전 예측 미사용)' : predictionLoadFailed ? '예측 조회 실패'+(data?'(직전 자료)':'') :
     !data ? '예측 자료 연결 중' : !Number.isFinite(age) ? '예측 갱신 시각 미확인' :
     age>180000 ? '예측 게시 지연' : '예측 자료 수신';
   publishPriceOverlay(d.axis ? {
@@ -400,7 +400,7 @@ function renderAligned(){
 
 function render(){
   renderAligned();
-  if(!data)return;
+  if(!legacyActive || !data)return;
 
   const coin=alignedInputs().coin;
   const d=data.coins[coin];
@@ -414,7 +414,7 @@ function render(){
     f=>f.side==='SELL').length;
 
   el('prediction-summary').textContent =
-    '상승 예측 '+buy+'건 · 하락 예측 '+sell+
+    '이전 자료 · 상승 예측 '+buy+'건 · 하락 예측 '+sell+
     '건 · 실제 체결과는 구분됩니다.';
 
   let panel=el('prediction-direction-summary');
@@ -447,32 +447,56 @@ function render(){
 }
 
 async function load(){
+  if(!legacyActive)return;
+  const revision=++legacyRequest;
   try{
     const response=await fetch(URL,{cache:'no-store'});
     if(!response.ok)throw Error('HTTP '+response.status);
 
-    data=await response.json();
+    const received=await response.json();
+    if(!legacyActive || revision!==legacyRequest)return;
+    data=received;
     predictionLoadFailed=false;
     const age=Date.now()-Date.parse(data.updated_at);
 
     el('prediction-status').textContent =
-      (age>180000?'갱신 지연 · ':'')+
-      '갱신: '+new Date(data.updated_at)
+      '이전 자료 · '+(age>180000?'갱신 지연 · ':'')+
+      '기록 시각: '+new Date(data.updated_at)
         .toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
 
     render();
   }catch(e){
+    if(!legacyActive || revision!==legacyRequest)return;
     predictionLoadFailed=true;
     el('prediction-status').textContent =
-      '예측 데이터 연결 실패 · '+e.message;
+      '이전 예측 자료 조회 실패';
     renderPrice();
   }
 }
 
-window.addEventListener('vaj-aligned-view',render);
+function syncView(){
+  const active=getSharedChartView()?.sourceMode==='archive';
+  if(active!==legacyActive){
+    legacyActive=active;
+    ++legacyRequest;
+    data=null;predictionLoadFailed=false;
+    for(const id of ['prediction-research-summary','prediction-accuracy','prediction-direction-summary']){
+      if(el(id))el(id).hidden=!active;
+    }
+    el('prediction-summary').textContent='';
+    if(active) {
+      el('prediction-status').textContent='이전 예측 자료 확인 중 (새 전략과 별도)';
+      load();
+    }
+  }
+  if(!legacyActive){
+    el('prediction-status').textContent='새 SQL 보기 · 예측 예약/거래와 연결하지 않음. 아래는 표시 중인 확정 시세로 계산한 V30=0 기준선입니다.';
+  }
+  render();
+}
+window.addEventListener('vaj-aligned-view',syncView);
 el('zero-reference-toggle').addEventListener('change',renderPrice);
 el('zero-reference-minute').addEventListener('input',renderPrice);
 window.addEventListener('resize',render);
 setInterval(load,60000);
-renderAligned();
-load();
+syncView();

@@ -57,6 +57,10 @@ export function readMarket(text, now = Date.now()) {
   const keys = [...input.keys()].sort((a, b) => a - b);
   if (!keys.length) throw new Error('확정 디지털엑스 분봉이 없습니다.');
   if (!keys.some(time => input.get(time).valid)) throw new Error('검증된 디지털엑스 가격이 없습니다.');
+  return deriveMarket(input, keys, false);
+}
+
+function deriveMarket(input, keys, exactCross) {
   const derived = new Map();
   const output = keys.map(open => {
     const current = input.get(open);
@@ -67,13 +71,64 @@ export function readMarket(text, now = Date.now()) {
     const a = v !== null && previous?.v != null ? v - previous.v : null;
     const j = a !== null && previous?.a != null ? a - previous.a : null;
     const side = a === null ? null
-      : previous.v <= 0 && v >= 0 && v > previous.v ? 'BUY'
+      : (exactCross ? previous.v < 0 && v >= 0 : previous.v <= 0 && v >= 0 && v > previous.v) ? 'BUY'
       : previous.v > 0 && v <= 0 ? 'SELL' : null;
     const value = { time: open + MINUTE, price: current.valid ? current.price : null, v, a, j, side };
     derived.set(open, value);
     return value;
   });
   return output;
+}
+
+// The SQL exporter sends only two public market series, never account data.
+export const SQL_SCHEMA = 'DIGITALX_DIRECT_SQL_PUBLIC_V1';
+export const SQL_FILE = 'direct-sql-market.json';
+export const SQL_MAX_MINUTES = 1500;
+function hasKeys(value, expected) {
+  return value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key));
+}
+export function readDirectSQL(text, now = Date.now()) {
+  const doc = JSON.parse(text);
+  if (!hasKeys(doc, ['schema','source','cutoff','generated_at','coins']) ||
+      doc.schema !== SQL_SCHEMA || doc.source !== 'DIRECT_RAW_SQL' ||
+      !hasKeys(doc.coins, ['BTC','WLD']) ||
+      !Number.isSafeInteger(doc.cutoff) || doc.cutoff <= 0 || doc.cutoff % MINUTE ||
+      doc.cutoff + MINUTE > now ||
+      typeof doc.generated_at !== 'string' || !/Z$/.test(doc.generated_at))
+    throw new Error('SQL 공개 자료 계약 불일치');
+  const generated = Date.parse(doc.generated_at);
+  if (!Number.isFinite(generated) || generated < doc.cutoff + MINUTE ||
+      generated >= doc.cutoff + 2*MINUTE || generated > now)
+    throw new Error('SQL 공개 자료 시간 오류');
+  const market = {};
+  const keys = {};
+  for (const coin of ['BTC','WLD']) {
+    const rows = doc.coins[coin];
+    if (!Array.isArray(rows) || !rows.length || rows.length > SQL_MAX_MINUTES)
+      throw new Error('SQL 공개 자료 범위 오류');
+    const input = new Map();
+    let previous = 0;
+    for (const row of rows) {
+      if (!hasKeys(row, ['timestamp','close','quality']) ||
+          !Number.isSafeInteger(row.timestamp) || row.timestamp % MINUTE ||
+          row.timestamp <= doc.cutoff - SQL_MAX_MINUTES*MINUTE ||
+          row.timestamp > doc.cutoff ||
+          row.timestamp <= previous ||
+          !['ACTUAL','VERIFIED_NO_TRADE','UNKNOWN_GAP'].includes(row.quality) ||
+          (trusted.has(row.quality) ? !Number.isFinite(row.close) || row.close <= 0 : row.close !== null))
+        throw new Error('SQL 공개 분봉 오류');
+      input.set(row.timestamp,{time:row.timestamp,price:row.close,valid:trusted.has(row.quality)});
+      previous=row.timestamp;
+    }
+    keys[coin]=Array.from(input.keys());
+    if (keys[coin].at(-1)!== doc.cutoff || !Array.from(input.values()).some(row=>row.valid))
+      throw new Error('SQL 공개 분봉 종료 또는 유효성 오류');
+    market[coin]=deriveMarket(input,keys[coin],true);
+  }
+  if (keys.BTC.length!==keys.WLD.length || keys.BTC.some((t,i)=>t!==keys.WLD[i]))
+    throw new Error('SQL 공개 BTC/WLD 기준 분봉 불일치');
+  return {cutoff:doc.cutoff,generated,market};
 }
 
 export function readFills(text) {
