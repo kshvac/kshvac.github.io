@@ -80,7 +80,7 @@ function deriveMarket(input, keys, exactCross) {
   return output;
 }
 
-// The SQL exporter sends only two public market series, never account data.
+// Public market series and optional verified fill time/direction only; never account, quantity or execution price.
 export const SQL_SCHEMA = 'DIGITALX_DIRECT_SQL_PUBLIC_V1';
 export const SQL_FILE = 'direct-sql-market.json';
 export const SQL_MAX_MINUTES = 1500;
@@ -90,7 +90,7 @@ function hasKeys(value, expected) {
 }
 export function readDirectSQL(text, now = Date.now()) {
   const doc = JSON.parse(text);
-  if (!hasKeys(doc, ['schema','source','cutoff','generated_at','coins']) ||
+  if (!(hasKeys(doc, ['schema','source','cutoff','generated_at','coins']) || hasKeys(doc, ['schema','source','cutoff','generated_at','coins','fills'])) ||
       doc.schema !== SQL_SCHEMA || doc.source !== 'DIRECT_RAW_SQL' ||
       !(hasKeys(doc.coins, ['BTC','WLD']) || hasKeys(doc.coins, ['BTC','WLD','ETH'])) ||
       !Number.isSafeInteger(doc.cutoff) || doc.cutoff <= 0 || doc.cutoff % MINUTE ||
@@ -128,7 +128,21 @@ export function readDirectSQL(text, now = Date.now()) {
   }
   if (keys.BTC.length!==keys.WLD.length || keys.BTC.some((t,i)=>t!==keys.WLD[i]))
     throw new Error('SQL 공개 BTC/WLD 기준 분봉 불일치');
-  return {cutoff:doc.cutoff,generated,market};
+  let fills=null;
+  if (Object.hasOwn(doc,'fills')) {
+    if(!hasKeys(doc.fills,['BTC','WLD','ETH'])) throw new Error('체결 시각 자료 계약 오류');
+    fills={};let count=0;
+    for(const coin of ['BTC','WLD','ETH']) {
+      const rows=doc.fills[coin];if(!Array.isArray(rows))throw new Error('체결 자료 범위 오류');
+      let previous=null;
+      fills[coin]=rows.map(r=>{
+        if(!hasKeys(r,['timestamp','side'])||!Number.isSafeInteger(r.timestamp)||r.timestamp<=doc.cutoff-SQL_MAX_MINUTES*MINUTE||r.timestamp>generated||!['BUY','SELL'].includes(r.side)||previous&&(r.timestamp<previous.timestamp||r.timestamp===previous.timestamp&&r.side<=previous.side))throw new Error('체결 시각 또는 방향 오류');
+        previous=r;count++;return {time:r.timestamp,side:r.side,price:null,kind:'fill'};
+      });
+    }
+    if(count>3000)throw new Error('체결 시각 자료 범위 초과');
+  }
+  return {cutoff:doc.cutoff,generated,market,fills};
 }
 
 export function readFills(text) {

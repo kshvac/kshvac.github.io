@@ -23,10 +23,10 @@ def need(ok,reason):
     if not ok: raise ValueError(reason)
 
 def base_doc(doc):
-    return dict(doc,coins={c:doc["coins"][c] for c in base.COINS})
+    return {**{k:doc[k] for k in ("schema","source","cutoff","generated_at")}, "coins":{c:doc["coins"][c] for c in base.COINS}}
 
 def validate(doc,now_ms):
-    need(isinstance(doc,dict) and set(doc)=={"schema","source","cutoff","generated_at","coins"} and
+    need(isinstance(doc,dict) and set(doc) in ({"schema","source","cutoff","generated_at","coins"},{"schema","source","cutoff","generated_at","coins","fills"}) and
          isinstance(doc["coins"],dict) and set(doc["coins"]) in (set(base.COINS),set(COINS)),
          "TRI_PUBLIC_SCHEMA")
     base.validate(base_doc(doc),now_ms)
@@ -44,6 +44,15 @@ def validate(doc,now_ms):
                  if q in base.TRUSTED else p is None,"TRI_PUBLIC_ETH_PRICE")
             previous=ts
         need(any(r["quality"] in base.TRUSTED for r in rows),"TRI_PUBLIC_ETH_VALID")
+    if "fills" in doc:
+        import sql_public_fill_markers as markers
+        f=doc["fills"];generated=int(datetime.fromisoformat(doc["generated_at"]).timestamp()*1000)
+        need(isinstance(f,dict) and set(f)==set(COINS) and all(isinstance(v,list) for v in f.values()) and sum(map(len,f.values()))<=markers.MAX_MARKERS,"PUBLIC_FILL_SCHEMA")
+        for coin,rows in f.items():
+            prev=(0,"")
+            for r in rows:
+                need(isinstance(r,dict) and set(r)=={"timestamp","side"} and type(r["timestamp"]) is int and r["side"] in ("BUY","SELL") and doc["cutoff"]-base.MAX_MINUTES*MINUTE<r["timestamp"]<=generated and (r["timestamp"],r["side"])>prev,"PUBLIC_FILL_ROW")
+                prev=(r["timestamp"],r["side"])
     return doc
 
 def prior_read(path,now_ms):

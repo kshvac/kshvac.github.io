@@ -30,3 +30,13 @@ test('reject ETH unknown or extra private fields, reject new unsupported symbol'
   rows=series(40);rows[0].quality='UNKNOWN_GAP';assert.throws(()=>parse(doc(rows)));
   let d=doc();d.coins.XRP=series(40);assert.throws(()=>parse(d));
 });
+
+test('actual marker time, direction, distinct from V30 signals and no private fields',()=>{
+  const d=doc(series(182));d.fills={BTC:[{timestamp:end-30000,side:'BUY'}],WLD:[],ETH:[{timestamp:end-12000,side:'SELL'}]};
+  const p=parse(d);assert.deepEqual(p.fills.BTC,[{time:end-30000,side:'BUY',price:null,kind:'fill'}]);
+  const v=viewWindow(p.market.BTC,p.fills.BTC,3,MINUTE,now,alignedTimeWindow(p.market.BTC,3));
+  assert(v.events.some(e=>e.kind==='fill'&&e.time===end-30000));
+  assert.equal(parse(doc()).fills,null);
+  d.fills.BTC[0].qty=1;assert.throws(()=>parse(d),/체결/);delete d.fills.BTC[0].qty;
+  d.fills.BTC[0].timestamp=now+1;assert.throws(()=>parse(d),/체결/);
+});

@@ -1,4 +1,4 @@
-import { MINUTE, HALF_HOUR, readMarket, readDirectSQL, SQL_FILE, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20270101ethv1';
+import { MINUTE, HALF_HOUR, readMarket, readDirectSQL, SQL_FILE, readLimitFills, viewWindow, lineSegments, alignedTimeWindow, chartInsets, paintAlignedGuide, publishSharedChartView, priceOverlayFor, overlayPriceSeries } from './digitalx-market.js?v=20270102fillsv1';
 
 const CLOUD = 'https://d251mfkhswowwo.cloudfront.net/';
 const $ = id => document.getElementById(id);
@@ -79,7 +79,7 @@ async function load(reset = false) {
   if (reset || !data) {
     data = null; fills = []; fillSource = null; marketSource = null; plotFocus = null; view = null;
     status(selected + (mode==='sql'?' · SQL 공개 자료 연결 중':' · 이전 자료 확인 중'));
-    fillStatus(mode==='archive'?'이전 지정가 확인 자료 확인 중':'새 전략의 체결·계좌 기록은 공개하지 않습니다.');
+    fillStatus(mode==='archive'?'이전 지정가 확인 자료 확인 중':'실제 체결 시각 확인 중');
     render();
   }
   const archivedMarket=()=>getFile(selected + '_VAJ_1m.csv', readMarket, signal,
@@ -91,6 +91,7 @@ async function load(reset = false) {
       marketResult=result.data.market[selected]
         ? {status:'fulfilled',value:{data:result.data.market[selected],source:result.source}}
         : {status:'missing-eth'};
+      if(result.data.fills!==null && marketResult.status==='fulfilled')fillResult={status:'fulfilled',value:{data:result.data.fills[selected],source:result.source}};
     }catch(error){
       if(signal.aborted || revision!==generation)return;
       if(data && marketSource?.startsWith('sql-')) marketResult={status:'rejected'};
@@ -126,8 +127,11 @@ async function load(reset = false) {
   } else if (data) status(selected + ' · 새 자료 조회 실패 · 직전 '+(marketSource?.startsWith('sql-')?'SQL':'이전')+' 자료 표시', true);
   else status(selected + (mode==='sql'?' · SQL 공개 자료 미게시 또는 조회 실패 · 표시할 자료 없음':' · 이전 자료 조회 실패'), true);
   if(mode==='sql'){
-    fills=[];fillSource=null;
-    fillStatus('공개 시세 전용 · 새 전략의 주문·체결·계좌 데이터 미표시');
+    if(fillResult?.status==='fulfilled') {
+      fills=fillResult.value.data;fillSource=fillResult.value.source;
+      const latest=fills.at(-1);
+      fillStatus((latest?'실제 지정가 체결 최근 '+detailFormatter.format(latest.time)+' KST':'현재 게시 구간에 확인된 실제 체결 없음')+' · 시각·방향만 표시'+(fillSource==='sql-backup'?' · 보관본':''),fillSource==='sql-backup');
+    }else{fills=[];fillSource=null;fillStatus('실제 체결 시각 자료 미게시 또는 조회 실패 · 임의 체결 표시 없음',true);}
   }else if (fillResult?.status === 'fulfilled') {
     fills = fillResult.value.data;
     fillSource = fillResult.value.source;
@@ -159,7 +163,7 @@ function renderMetrics() {
 
 function markedEvents() {
   return (view?.events ?? []).filter(event => event.kind==='fill' ?
-    sourceMode==='archive' && $(event.side.toLowerCase()).checked : $('signals').checked);
+    fillSource!==null && $(event.side.toLowerCase()).checked : $('signals').checked);
 }
 
 function context(id) {
@@ -363,9 +367,12 @@ function render() {
   $('indicator-title').textContent = indicatorTitles[key];
   $('live-key').hidden = !view?.pending;
   $('coins').querySelector('[data-coin="ETH"]').disabled=sourceMode==='archive';
-  $('historical-events').hidden = sourceMode!=='archive';
-  $('fill-legend').hidden = sourceMode!=='archive';
-  for (const id of ['buy','sell']) { $(id).disabled=sourceMode!=='archive'; $(id).closest('label').hidden=sourceMode!=='archive'; }
+  $('historical-events').hidden = false;
+  $('historical-events').querySelector('h2').textContent=sourceMode==='archive'?'이전 자료의 지정가 매수·매도':'실제 지정가 매수·매도';
+  $('historical-events').querySelector('p').textContent=sourceMode==='archive'?'보관 자료 중 지정가로 확인된 체결만 표시합니다. 새 전략의 거래는 아닙니다.':'거래소에서 확인된 실제 체결 시각과 방향만 표시합니다. 수량·금액·체결가는 비공개입니다.';
+  $('fill-legend').hidden = fillSource===null;
+  $('fill-legend').lastChild.textContent=sourceMode==='archive'?'이전 자료의 지정가 체결':'실제 지정가 체결: 실선';
+  for (const id of ['buy','sell']) { $(id).disabled=fillSource===null; $(id).closest('label').hidden=false; }
   if(view && data){
     const covered=Math.max(0,Math.floor((axis.origin-data[0].time)/MINUTE)+1);
     if(covered<hours*60) $('price-note').textContent+=' · 현재 보유 범위 '+covered+'분 (누락 구간 연결 안 함)';

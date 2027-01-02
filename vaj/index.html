@@ -7,7 +7,7 @@
   <meta name="description" content="디지털엑스 BTC·WLD·ETH SQL 공개 시세와 V30 시장 신호 · 과거 자료 별도 조회">
   <title>디지털엑스 BTC·WLD·ETH 차트</title>
   <link rel="stylesheet" href="./digitalx-dashboard.css?v=20270101ethv1">
-  <script type="module" src="./digitalx-dashboard.js?v=20270101ethv1"></script>
+  <script type="module" src="./digitalx-dashboard.js?v=20270102fillsv1"></script>
 </head>
 <body>
   <main>
@@ -20,7 +20,7 @@
     </header>
     <div id="status" class="status" role="status"><span class="lamp"></span><span>디지털엑스 데이터 연결 중</span></div>
     <div id="fills-status" class="source-note" role="status"></div>
-    <p class="source-note" id="migration-note" style="padding:0 12px">새 구조: SQL 기반 공개 시세만 표시합니다. V30 교차는 매매 조건의 일부이며 실제 주문·체결을 뜻하지 않습니다. ETH는 실제 SQL 공개 자료에 포함된 경우만 표시합니다. 계좌·자산·전략별 장부는 비공개 관리 화면에서 별도로 확인합니다.</p>
+    <p class="source-note" id="migration-note" style="padding:0 12px">SQL 공개 시세와 검증된 실제 지정가 체결 시각·방향을 표시합니다. 실선은 실제 체결, 점선 V30 교차는 신호이며 실제 체결이 아닙니다. ETH는 실제 SQL 공개 자료에 포함된 경우만 표시합니다. 계좌·자산·전략별 장부는 비공개 관리 화면에서 별도로 확인합니다.</p>
     <div class="toolbar">
       <div class="picker"><span>자료 출처</span><div class="group" aria-label="자료 출처">
         <select id="data-source" aria-label="자료 출처 선택" style="font:inherit;color:inherit;background:#182738;border:1px solid #52677b;border-radius:8px;padding:8px;max-width:100%"><option value="sql" selected>새 SQL 공개 자료</option><option value="archive">이전 자료 (보관본)</option></select>
@@ -41,8 +41,8 @@
       <article class="panel">
         <div class="panel-title"><div><h2 id="price-title">디지털엑스 30분 종가</h2><p id="price-note">원화(KRW) · 한국시간</p></div>
         <div class="markers" aria-label="표시할 매매선">
-          <label class="buy"><input type="checkbox" id="buy" checked><span>매수선</span></label>
-          <label class="sell"><input type="checkbox" id="sell" checked><span>매도선</span></label>
+          <label class="buy"><input type="checkbox" id="buy" checked><span>실제 매수</span></label>
+          <label class="sell"><input type="checkbox" id="sell" checked><span>실제 매도</span></label>
           <label><input type="checkbox" id="signals"><span>V30 교차 (체결 아님)</span></label>
           <label><input type="checkbox" id="price-overlay" checked><span>예측·기준선 겹쳐 보기</span></label>
         </div></div>
@@ -90,7 +90,7 @@
         style="width:100%;height:240px"></canvas></div>
       <p id="prediction-summary"></p>
     </section>
-    <script type="module" src="./prediction-monitor.js?v=20270101ethv1"></script>
+    <script type="module" src="./prediction-monitor.js?v=20270102fillsv1"></script>
 </main>
 </body>
 </html>
